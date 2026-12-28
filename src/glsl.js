@@ -350,20 +350,36 @@ export function mat(vs, fs, opts = {}, extra = {}, defs = {}) {
   MATS.push(m);
   return m;
 }
-// lets a Field dissolve one level of detail into the next: iF 0 whole, +k arriving, -k leaving, both by the same grain so together they are always one plant
+// lets a Field dissolve one level of detail into the next: iF 0 whole, +k arriving, -k leaving, both by the same grain so together they are always one plant.
+// Only what is dissolving pays for it: m itself stays whole, m.fading is the same surface with the grain in it. ?olddiscard=1 : one surface for both, as it was, to compare
+const OLD = new URLSearchParams(location.search).has('olddiscard');
 export function soften(m) {
   const v = m.vertexShader,
     f = m.fragmentShader;
   m.soft = true;
-  m.vertexShader = 'attribute float iF; varying float vFd;\n' + v.replace(/void main0\(\)\s*\{/, '$& vFd=iF;');
+  m.vertexShader =
+    '#ifdef FADING\nattribute float iF; varying float vFd;\n#endif\n' +
+    v.replace(/void main0\(\)\s*\{/, '$&\n#ifdef FADING\n vFd=iF;\n#endif\n');
   m.fragmentShader =
-    'varying float vFd;\n' +
+    '#ifdef FADING\nvarying float vFd;\n#endif\n' +
     f.replace(
       /void\s+main\s*\(\s*\)\s*\{/,
-      '$&\n#ifdef PREDONE\n if(uFirst>.5)\n#endif\n if(vFd!=0.){ float g=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if(vFd>0.?g>=vFd:g<-vFd) discard; }\n',
+      '$&\n#ifdef FADING\n#ifdef PREDONE\n if(uFirst>.5)\n#endif\n if(vFd!=0.){ float g=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if(vFd>0.?g>=vFd:g<-vFd) discard; }\n#endif\n',
     );
   if (m.vertexShader.indexOf('vFd=iF') < 0 || m.fragmentShader.indexOf('discard; }') < 0)
     throw new Error('soften: main not found');
+  if (OLD) {
+    m.own.FADING = m.defines.FADING = '';
+    return m;
+  }
+  const { uniforms, vertexShader, fragmentShader } = m,
+    d = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader });
+  THREE.Material.prototype.copy.call(d, m); // everything but the uniforms, which both must share
+  d.own = { ...m.own, FADING: '' };
+  d.defines = { ...m.defines, FADING: '' };
+  d.tag = m.tag;
+  MATS.push(d);
+  m.fading = d;
   return m;
 }
 // JS twin of pal()

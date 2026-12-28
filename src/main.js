@@ -769,7 +769,7 @@ async function grow() {
     [3.2, 10, 22],
     34,
   );
-  fern.sets.forEach((s) => (s.m.renderOrder = 2));
+  fern.meshes.forEach((m) => (m.renderOrder = 2));
   fields.push(fern);
   const fernOk = (x, z) =>
       seaward(x, z) < -11 &&
@@ -1211,7 +1211,7 @@ function kinds() {
       water,
       sky: skies,
     };
-  for (const f of fields) for (const s of f.sets) if (!treeFields.includes(f)) G.small.push(s.m);
+  for (const f of fields) if (!treeFields.includes(f)) G.small.push(...f.meshes);
   scene.traverse((o) => {
     const r = o.renderOrder;
     if (o.isInstancedMesh || !o.geometry) return;
@@ -1219,7 +1219,7 @@ function kinds() {
     else if (r === 5.7 || r === 10) water.push(o);
   });
   G.small.push(...floor.L.map((l) => l.m).filter(Boolean), litter);
-  G.trees = treeFields.flatMap((f) => f.sets.map((s) => s.m));
+  G.trees = treeFields.flatMap((f) => f.meshes);
   return G;
 }
 function makeTrial() {
@@ -1289,7 +1289,7 @@ function drowned(far) {
       const r = o.renderOrder;
       if (!o.isInstancedMesh && o.geometry && (r === 7 || r === 14 || (r >= 8 && r < 9))) sky_.push(o);
     });
-    for (const F of fields) for (const s of F.sets) if (F !== below.rockField) land.push(s.m);
+    for (const F of fields) if (F !== below.rockField) land.push(...F.meshes);
     dry = [sky_, [...sky_, ...land]];
   }
   return dry[far ? 1 : 0];
