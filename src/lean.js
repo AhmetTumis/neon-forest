@@ -11,6 +11,7 @@ export const real = q.has('real') && !headset && !phone; // ?real=1 : the same f
 export const taa = real && q.get('taa') !== '0'; // and there each frame is drawn smaller and the full picture put together over time, see post.js
 export const shafts = real && q.get('shafts') !== '0'; // ?shafts=0 : the sheets of far.js for moonbeams, instead of light that is followed through the mist
 export const contact = real && q.get('contact') !== '0'; // ?contact=0 : no small shadows where things touch, and no darker corners
+export const relief = real && q.get('relief') !== '0'; // ?relief=0 : the ground underfoot without its leaves standing up, and bark as shallow as in the default mode
 // ?real=1 : how much of the night's own light is left, so that neon is what lights the wood. moon: all it throws on things and into the mist, sky: what the open sky adds.
 // What is seen up there stays as bright as it is.   ?night=0..1 tries others, 1 as in the default mode
 const dark = Math.min(Math.max(+(q.get('night') || 0.25), 0), 1);

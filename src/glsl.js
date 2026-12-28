@@ -44,7 +44,7 @@ export const U = {
   uBounce: { value: null },
   uMoonD: { value: null },
   uBaked: { value: 0 }, // see light.js
-  uGlowD: { value: null }, // which way the nearest neon lies
+  uGlowD: { value: null }, // which way the nearest neon lies; with relief (lean.js) the last two say it finer, for the ground
   uBark: { value: null },
   uSkin: { value: null },
   uRock: { value: null },
@@ -187,6 +187,9 @@ float gF=0.;                           // how much the last highlight sent back 
 float gSh=0.;                          // how much moon reached the last point asked about: spares gloss() from asking again
 // everything but the moon itself: open sky, neon arriving from where it really is, and moonlight at second hand
 struct Air { vec3 g, bn, up, ld; float gs, op, hh; };
+#ifdef REAL
+float gLow=0.;                         // 1 where leaves lie flat enough to ask on which side of each the neon stands
+#endif
 #if defined(CARRY) && defined(FRAG)
 Air air(vec3 p){ Air a; a.g=vLg.rgb; a.gs=vLg.a; a.bn=vLb.rgb; a.op=vLb.a; a.ld=vec3(vLd.x,sqrt(max(1.-dot(vLd.xy,vLd.xy),0.)),vLd.y); a.up=vec3(.115,.085,.060)*vLd.w; a.hh=vLd.z;
 #ifdef REAL
@@ -198,7 +201,7 @@ Air air(vec3 p){ Air a; vec2 u=wuv(p.xz); a.hh=max(p.y-textureLod(uHgt,u,0.).r,0
   vec4 g4=textureLod(uGlow,u,1.)*exp(-a.hh*.42); vec3 g=g4.rgb; float live=min(g4.a/(max(g.r,max(g.g,g.b))+1e-4),1.);
 #ifdef REAL
   a.g=(g*mix(1.+rouse(p)/.30,1.,live)+pulse(p)*exp(-a.hh*.15))*NEON;
-  vec2 gd=textureLod(uGlowD,u,0.).rg; a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,max(.30-.38*a.hh,-.9),gd.y)+1e-4);   // caps stand knee-high: what is taller is lit from below
+  vec4 g2=textureLod(uGlowD,u,0.); vec2 gd=mix(g2.rg,g2.ba,gLow); a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,max(.30-.38*a.hh,-.9),gd.y)+1e-4);   // caps stand knee-high: what is taller is lit from below
 #else
   g=mix(vec3(dot(g,vec3(.30,.45,.25)))*vec3(.92,1.,1.08),g,mix(.45,.92,live)); a.g=g*mix(.46,1.10,live)/(1.+dot(g,vec3(mix(1.3,.55,live))));   // things at rest barely tint their surroundings; what has just been lit truly lights them
   vec2 gd=textureLod(uGlowD,u,0.).rg; a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,.30,gd.y)+1e-4);

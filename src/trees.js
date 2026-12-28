@@ -3,7 +3,7 @@
 //  · thickness by the pipe model: a limb is as thick as all the twigs it feeds
 //  · wood is sculpted as one implicit volume (sculpt.js), so forks, collars and roots share one skin
 //  · leaves are 3D models photographed into an atlas with their normals (bakery.js)
-import { AA, dry, note } from './lean.js';
+import { AA, dry, note, relief } from './lean.js';
 import { get, TREES, fold, unfold } from './load.js';
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
@@ -1481,9 +1481,9 @@ export const treeMaterial = (kind) =>
       vec2 cs=vA.yz/max(rad,1e-4); float wx=smoothstep(.35,.65,abs(cs.y)); float s=vA.x+vI.y*7.-uFlow; if(uTrip>.01){ vec4 fw=textureLod(uNoise,vec2(s*.21,cs.x*.12+cs.y*.09)+vI.y+uTime*.0035,4.); s+=(fw.r-.5)*.60*uTrip; }   // bark that has remembered it is a river
       float k=mix(1.9,1.05,thick);
       // within two metres the bark has true depth: your line of sight is followed down into the furrows, and the moon's line back out of them
-      vec4 Q=vA; float ps=1., pn=(1.-smoothstep(1.2,2.3,L))*thick*(1.-weld)*smoothstep(.05,.10,rad);
+      vec4 Q=vA; float ps=1., pn=(1.-smoothstep(${relief ? '1.8,3.' : '1.2,2.3'},L))*thick*(1.-weld)*smoothstep(.05,.10,rad);
       if(pn>.02){ vec3 ga=cross(dy,N), gb=cross(N,dx); float gd=dot(dx,ga); gd=sign(gd)/max(abs(gd),1e-9); vec3 gy=(ax_.y*ga+ay_.y*gb)*gd, gz=(ax_.z*ga+ay_.z*gb)*gd; float D=.026*pn, vn=dot(N,V), kk=k*.62; bool sideY=wx>.5; vec2 b0=sideY?vec2(vA.y*k,s*kk):vec2(vA.z*k+.37,s*kk); vec3 S=(N*vn-V)/max(vn,.42)*D, dq=vec3(dot(gx,S),dot(gy,S),dot(gz,S)); vec2 st=vec2((sideY?dq.y:dq.z)*k,dq.x*kk);
-        float d=1., pd=0., ph=1.-textureLod(uBark,b0,1.).b; for(int i=1;i<=4;i++){ float z=float(i)*.25, hh=1.-textureLod(uBark,b0+st*z,1.).b; if(hh<=z){ float e0=ph-pd, e1=z-hh; d=mix(pd,z,e0/max(e0+e1,1e-4)); break; } pd=z; ph=hh; }
+        float d=1., pd=0., ph=1.-textureLod(uBark,b0,1.).b; for(int i=1;i<=${relief ? 12 : 4};i++){ float z=float(i)${relief ? '/12.' : '*.25'}, hh=1.-textureLod(uBark,b0+st*z,1.).b; if(hh<=z){ float e0=ph-pd, e1=z-hh; d=mix(pd,z,e0/max(e0+e1,1e-4)); break; } pd=z; ph=hh; }
         Q.xyz+=dq*d; s+=dq.x*d; float ml=dot(N,uMoon); if(ml>.04){ vec3 S2=(uMoon-N*ml)/max(ml,.30)*D; vec2 s2=vec2((sideY?dot(gy,S2):dot(gz,S2))*k,dot(gx,S2)*kk), b1=b0+st*d; float oc=d*.5-(1.-textureLod(uBark,b1+s2*d*.5,1.).b); ps=1.-.80*pn*smoothstep(.01,.20,oc); } }
 #ifndef LITE
       vec4 t=mix(texture2D(uBark,vec2(Q.z*k+.37,s*k*.62)),texture2D(uBark,vec2(Q.y*k,s*k*.62)),wx);

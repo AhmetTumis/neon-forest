@@ -1,7 +1,8 @@
 // Fungi, ferns, grass, fallen leaves and rocks.
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
-import { rng, lerp, clamp, sstep, MAP, HALF, GLADE } from './world.js';
+import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER } from './world.js';
+import { relief } from './lean.js';
 import { COSMOS } from './pods.js';
 import { noise3, sculpt } from './sculpt.js';
 import { leafBlade, leafShapes } from './bakery.js';
@@ -332,7 +333,7 @@ export const mushroomMaterial = () =>
   mat(
     /* glsl */ `
   attribute vec4 aA, iA, iB;
-  varying vec3 vP, vN, vR, vO; varying vec4 vA, vI; varying float vG, vW;
+  varying vec3 vP, vN, vR, vO; varying vec4 vA, vI; varying float vG, vW;${relief ? 'uniform sampler2D uFloor;' + LITTER : ''}
   void main(){
     vec3 p=position; float s=iA.w;
     float k=smoothstep(.0,.9,p.y);
@@ -342,7 +343,7 @@ export const mushroomMaterial = () =>
     float br=1.+.014*sin(uTime*.7+iA.y*40.)+uTrip*.10*(heart(instanceMatrix[3].xyz)-.3);
     p.xz*=mix(1.,br,k); vec2 ln=vec2(sin(iA.y*30.),cos(iA.y*30.))*(.05+.13*fract(iA.y*7.));
     p.xz+=ln*p.y*p.y*(1.-.3*p.y); if(aA.z>3.5) p.xz+=vec2(sin(uTime*.6+position.y*5.+iA.y*9.),cos(uTime*.5+position.y*4.))*.012*aA.x;
-    vec4 w=instanceMatrix*vec4(p,1.);
+    vec4 w=instanceMatrix*vec4(p,1.);${relief ? ' { vec3 o=instanceMatrix[3].xyz; vec4 H=textureLod(uHgt,wuv(o.xz),0.); if(o.y-H.r<.25) w.y+=lay(o.xz,H); }      // it stands on the leaves; those on trees do not' : ''}
     for(int i=0;i<2;i++){ vec3 d=uHandP[i].xyz-w.xyz; float q=dot(d,d); w.xz+=d.xz*.05*k*exp(-q*3.); }   // they lean towards your hands
     vP=w.xyz; vO=position; vN=normalize(mat3(instanceMatrix)*normal); vA=aA; vI=iA; vR=rip(w.xyz); vW=iB.y;
     vG=min(length(instanceMatrix[1].xyz),2.);
@@ -406,7 +407,7 @@ export const mushroomMaterial = () =>
     finish(mist(c,vP),1.);
   }`,
     { side: THREE.DoubleSide },
-    { uSkin: U.uSkin },
+    { uSkin: U.uSkin, ...(relief ? { uFloor: U.uFloor } : {}) },
   );
 
 // ---------- ferns: fronds are true spirals; most are open, a few young ones stay coiled. They stand still ----------
@@ -677,7 +678,9 @@ function sproutGeo() {
   }
   return build(pos, nor, aA, idx);
 }
-const REST = /* glsl */ `uniform sampler2D uFloor; float restY(vec2 x,vec4 H){ vec2 d=abs(x-floor(uHead.xz/.0625+.5)*.0625); float ed=1.-smoothstep(3.0,3.6,max(d.x,d.y)); if(ed<=0.) return H.r; vec4 n1=textureLod(uNoise,x*.21,0.), a=textureLod(uFloor,x*.5,4.6), b=textureLod(uFloor,rot(1.13)*x*.41+.37,4.6); float k=smoothstep(-.10,.10,(b.b-a.b)*.8+(n1.r-.5)*1.4); return H.r+(mix(a.b,b.b,k)-.42)*.115*smoothstep(7.,12.,H.b)*ed; }`;
+const REST = relief
+  ? /* glsl */ `uniform sampler2D uFloor;${LITTER} float restY(vec2 x,vec4 H){ return H.r+lay(x,H); }`
+  : /* glsl */ `uniform sampler2D uFloor; float restY(vec2 x,vec4 H){ vec2 d=abs(x-floor(uHead.xz/.0625+.5)*.0625); float ed=1.-smoothstep(3.0,3.6,max(d.x,d.y)); if(ed<=0.) return H.r; vec4 n1=textureLod(uNoise,x*.21,0.), a=textureLod(uFloor,x*.5,4.6), b=textureLod(uFloor,rot(1.13)*x*.41+.37,4.6); float k=smoothstep(-.10,.10,(b.b-a.b)*.8+(n1.r-.5)*1.4); return H.r+(mix(a.b,b.b,k)-.42)*.115*smoothstep(7.,12.,H.b)*ed; }`;
 export function makeFloor(scene) {
   const M = mat(
     /* glsl */ `attribute vec4 aA,iO,iQ; uniform float uRR; ${REST} varying vec3 vP,vN,vR; varying vec4 vA,vQ;
