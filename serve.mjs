@@ -196,7 +196,9 @@ const port = +(process.env.PORT || 8080),
   ip = Object.values(os.networkInterfaces())
     .flat()
     .find((i) => i.family === 'IPv4' && !i.internal)?.address;
-http.createServer(h).listen(port, process.env.BIND || '127.0.0.1', () => console.log(`This computer      http://localhost:${port}`));
+http
+  .createServer(h)
+  .listen(port, process.env.BIND || '127.0.0.1', () => console.log(`This computer      http://localhost:${port}`));
 try {
   const d = join(root, '.cert');
   if (!existsSync(join(d, 'key.pem'))) {

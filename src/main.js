@@ -1168,7 +1168,7 @@ function makeMeter() {
   camera.add(m);
   meter = { c: c.getContext('2d'), t };
 }
-// ?stats=1, or P while walking : see hud.js
+// ?stats=1 (P hides it and brings it back) : see hud.js
 let hud = null;
 function showHud() {
   if (hud) return hud.show(!hud.on);
@@ -2008,7 +2008,7 @@ root.onkeydown = (e) => {
   if (desk && /Arrow|Space/.test(e.code)) e.preventDefault();
   if (e.code === 'Escape' || e.code === 'KeyQ') soberUp();
   if (e.code === 'KeyM' && desk && !e.repeat) sound.toggle();
-  if (e.code === 'KeyP' && desk && !e.repeat) showHud();
+  if (e.code === 'KeyP' && hud && desk && !e.repeat) showHud(); // only with ?stats=1
   if (e.code === 'Period') trip.adjust(0.15);
   if (e.code === 'Comma') trip.adjust(-0.15);
 };

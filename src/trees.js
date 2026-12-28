@@ -1530,7 +1530,8 @@ export const treeMaterial = (kind) =>
 #endif
     } else finish(mistR(c,vP),al);
   }`,
-    { side: THREE.DoubleSide, alphaToCoverage: kind !== 3 },
+    // wood is closed all round: its far side is never seen
+    { side: kind === 3 ? THREE.FrontSide : THREE.DoubleSide, alphaToCoverage: kind !== 3 },
     { uLeafA: U.uLeafA, uLeafB: U.uLeafB, uBark: U.uBark, uSkin: U.uSkin, uImp: IMP, uImq: IMQ, uDim: DIM },
     kind === 2 ? { KIND: 2, LEAFY: '' } : { KIND: kind },
   );

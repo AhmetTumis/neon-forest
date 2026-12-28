@@ -3,6 +3,43 @@
 import * as THREE from 'three';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
+// The end of finish(), worked out once for every colour there is: AgX curve, night grade, back to screen values. A headset reads
+// it from here instead of reckoning it anew for every pixel; the numbers are those of the full version.
+function grade() {
+  const N = 48,
+    d = new Uint16Array(N * N * N * 4),
+    H = THREE.DataUtils.toHalfFloat,
+    one = H(1),
+    M = [1.19688, -0.0980209, -0.0990297, -0.0528969, 1.1519, -0.0989612, -0.0529716, -0.0980435, 1.15107],
+    curve = Float64Array.from({ length: N }, (_, i) => {
+      const x = i / (N - 1),
+        x2 = x * x,
+        x4 = x2 * x2;
+      return Math.max(
+        15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232,
+        0,
+      );
+    }),
+    bent = curve.map((x) => Math.pow(x, 1.52)),
+    screen = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
+  for (let b = 0, o = 0; b < N; b++)
+    for (let g = 0; g < N; g++)
+      for (let r = 0; r < N; r++, o += 4) {
+        const l = Math.pow(0.2126 * curve[r] + 0.7152 * curve[g] + 0.0722 * curve[b], 1.52),
+          c = [bent[r], bent[g], bent[b]].map((x) => Math.max(l + (x - l) * 1.2, 0));
+        for (let k = 0; k < 3; k++) {
+          const v = Math.max(M[k * 3] * c[0] + M[k * 3 + 1] * c[1] + M[k * 3 + 2] * c[2], 0);
+          d[o + k] = H(screen(Math.pow(v, 2.2)));
+        }
+        d[o + 3] = one;
+      }
+  const t = new THREE.Data3DTexture(d, N, N, N);
+  t.type = THREE.HalfFloatType;
+  t.format = THREE.RGBAFormat;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
 export const U = {
   uTime: { value: 0 },
   uHead: { value: new THREE.Vector3(0, 1.6, 0) },
@@ -51,6 +88,7 @@ export const U = {
   uFloorC: { value: null },
   uLeafA: { value: null },
   uLeafB: { value: null },
+  uGrade: { value: grade() }, // the film curve and the night grade, ready to be looked up
 };
 
 export const COMMON = /* glsl */ `
@@ -66,6 +104,9 @@ uniform vec4 uRip[6]; uniform vec4 uRipC[6];
 uniform vec4 uLit[4]; uniform vec3 uLitC[4];
 uniform vec4 uHandP[2];
 uniform vec4 uAud;
+#if defined(LITE) && defined(FRAG)
+uniform highp sampler3D uGrade;
+#endif
 uniform sampler2D uNoise, uGlow, uGlowD, uHgt, uSky, uOpen, uBounce, uMoonD, uLace, uTrail;
 
 // the colour of deep water along a line of sight: light comes down from the surface, most of it from where the moon stands
@@ -293,14 +334,12 @@ void finish(vec3 c, float a){
   c+=max(l-1.,0.)*.25;                 // hot cores bleach towards white
   // AgX film curve: bright colour bleaches the way film does, instead of clipping to a pure hue; then a night grade
   c=mat3(.842479,.0423283,.0423757,.0784336,.878469,.0784336,.0792237,.0791661,.879143)*(c*1.80);
-  c=clamp((log2(max(c,1e-10))+13.9)/17.93,0.,1.); vec3 x2=c*c, x4=x2*x2;
-  c=max(15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232,0.);
+  c=clamp((log2(max(c,1e-10))+13.9)/17.93,0.,1.);
 #ifdef LITE
-  // the same curve and the same grade, with square roots instead of nine powers (within half a step of the full one)
-  float lg=dot(c,vec3(.2126,.7152,.0722)); c*=sqrt(c)*.985; lg*=sqrt(lg)*.985; c=max(lg+(c-lg)*1.20,0.);
-  c=max(mat3(1.19688,-.0528969,-.0529716,-.0980209,1.1519,-.0980435,-.0990297,-.0989612,1.15107)*c,0.);
-  vec3 q2=c*c; c*=max(q2-.03315*c+.00054,0.)/(q2-.03929*c+.00384); gl_FragColor=vec4(c,a);
+  gl_FragColor=vec4(textureLod(uGrade,c*(47./48.)+.5/48.,0.).rgb,a);      // see grade()
 #else
+  vec3 x2=c*c, x4=x2*x2;
+  c=max(15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232,0.);
   float lg=dot(c,vec3(.2126,.7152,.0722)); c=pow(c,vec3(1.52)); lg=pow(lg,1.52); c=max(lg+(c-lg)*1.20,0.);
   c=mat3(1.19688,-.0528969,-.0529716,-.0980209,1.1519,-.0980435,-.0990297,-.0989612,1.15107)*c; c=pow(max(c,0.),vec3(2.2));
   gl_FragColor=vec4(c,a);
