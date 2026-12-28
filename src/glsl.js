@@ -1,0 +1,376 @@
+// Shared uniforms + GLSL. Every material in the world reads the same uniform objects,
+// so one light-pulse, one moon and one music envelope touch everything at once.
+import * as THREE from 'three';
+
+const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
+export const U = {
+  uTime: { value: 0 },
+  uHead: { value: new THREE.Vector3(0, 1.6, 0) },
+  uFwd: { value: new THREE.Vector3(0, 0, -1) },
+  uRip: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, -100)) },
+  uRipC: { value: v4(6) },
+  uLit: { value: v4(4) }, // xyz + falloff
+  uLitC: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
+  uHandP: { value: v4(2) }, // xyz + firefly attraction
+  uMoon: { value: new THREE.Vector3(-0.6232, 0.5446, -0.5612).normalize() }, // it stays where it is: 48 degrees left of the open sea, 33 up
+  uAud: { value: new THREE.Vector4() }, // bass, mid, high, note energy
+  uTide: { value: 0 },
+  uDream: { value: 0 },
+  uSub: { value: new THREE.Vector2() }, // under water: x how deep your eyes are, y 1 while they are
+  uAcid: { value: 0.3 }, // how far perception has loosened: grows while you stand still
+  uTrip: { value: 0 },
+  uTripG: { value: 1 },
+  uBeat: { value: 0 },
+  uFlow: { value: 0 },
+  uTripO: { value: new THREE.Vector3() },
+  uCall: { value: new THREE.Vector4() },
+  uReach: { value: 24 }, // see trip.js
+  uLight: { value: 1 }, // the visitor's own brightness dial
+  uMist: { value: 0.35 }, // 0 clear .. 1 thick, see night.js
+  uTrail: { value: null }, // where plants were trodden down, see touch.js
+  uCalm: { value: 0 },
+  uRest: { value: new THREE.Vector3() },
+  uLand: { value: new THREE.Vector4(0, -999, 0, 0) },
+  uMoonK: { value: 1 }, // how much moon there is tonight
+  uEye: { value: 1 }, // how far your eyes have got used to the dark
+  uNoise: { value: null },
+  uLace: { value: null }, // the endless surface, see fractal.js
+  uGlow: { value: null },
+  uHgt: { value: null },
+  uSky: { value: null },
+  uOpen: { value: null }, // how much sky is left above, at four heights: see bakeSky
+  uBounce: { value: null },
+  uMoonD: { value: null },
+  uBaked: { value: 0 }, // see light.js
+  uGlowD: { value: null }, // which way the nearest neon lies
+  uBark: { value: null },
+  uSkin: { value: null },
+  uRock: { value: null },
+  uSand: { value: null },
+  uFloor: { value: null },
+  uFloorC: { value: null },
+  uLeafA: { value: null },
+  uLeafB: { value: null },
+};
+
+export const COMMON = /* glsl */ `
+// LITE: the same light for a chip that must draw every pixel twice, 72 times a second. What changes slowly from place to place
+// (air, neon spill, mist) is worked out at the corners of each triangle and carried across; what is fine stays per pixel.
+#if defined(LITE) && defined(HAS_P)
+#define CARRY
+varying vec3 vLf, vLs, vLk; varying vec4 vLg, vLb, vLd;
+#endif
+uniform float uTime, uTide, uDream, uMoonK, uEye, uAcid, uMist, uCalm, uLight, uTrip, uTripG, uBeat, uFlow, uReach; uniform vec3 uTripO; uniform vec4 uCall;
+uniform vec2 uSub; uniform vec3 uHead, uFwd, uMoon, uRest; uniform float uBaked; uniform vec4 uLand;
+uniform vec4 uRip[6]; uniform vec4 uRipC[6];
+uniform vec4 uLit[4]; uniform vec3 uLitC[4];
+uniform vec4 uHandP[2];
+uniform vec4 uAud;
+uniform sampler2D uNoise, uGlow, uGlowD, uHgt, uSky, uOpen, uBounce, uMoonD, uLace, uTrail;
+
+// the colour of deep water along a line of sight: light comes down from the surface, most of it from where the moon stands
+vec3 brine(vec3 r){ float m=max(dot(r,uMoon),0.), h=.5+.5*cos(6.28318*uBeat); return (mix(vec3(.0012,.0052,.0085),vec3(.0065,.030,.038),smoothstep(-.7,.95,r.y))+vec3(.010,.042,.050)*uMoonK*(.35*m*m+pow(m,7.)))*exp(-uSub.x*.16)*mix(vec3(1.),vec3(1.5+h,.95,1.7),uTrip*.6); }
+float sat(float x){ return clamp(x,0.,1.); }
+float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
+float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+vec2 h22(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.xx+q.yz)*q.zy); }
+mat2 rot(float a){ float c=cos(a),s=sin(a); return mat2(c,-s,s,c); }
+
+// neon hue wheel: 0 red · .17 magenta · .33 blue · .5 cyan · .67 green · .83 amber
+vec3 pal(float h){ vec3 c=.5+.5*cos(6.28318*(h+vec3(0.,.33,.67))); return c*c; }
+
+// one slow heartbeat for the whole wood, spreading at a walking pace from where you ate
+float heart(vec3 p){ float x=.5+.5*cos(6.28318*(uBeat-length(p.xz-uTripO.xz)*.020)); return x*x*x; }
+// the colour of the air, once you can see that it has one: wide, slow, the same for sky and mist
+vec3 aura(vec3 s, vec3 d, float L){ if(uTrip<.004) return s; float l=dot(s,vec3(.3,.45,.25)); float t=.5+.28*sin(d.x*1.3+uTime*.021)+.22*sin(d.z*1.7-uTime*.017+d.y*2.); vec3 a=mix(vec3(.10,.42,.72),vec3(.62,.24,.78),smoothstep(.15,.85,t)); a=mix(a,vec3(.86,.34,.46),smoothstep(.78,1.,t)*.7); return mix(s,l*(.30+1.75*a),uTrip*.42*(1.-.55*max(d.y,0.))); }
+
+// plants bent by someone passing: direction xy, strength z; they need about 18 s to stand up again
+vec3 trod(vec2 x){ vec4 t=textureLod(uTrail,x/25.6,0.); return t.yzw*(1.-smoothstep(1.5,18.,uTime-t.x)); }
+vec2 wuv(vec2 xz){ return xz/480.+.5; }
+vec2 skyUV(vec3 d){ return d.xz/(1.+max(d.y,-.15))*.42+.5; }
+
+// lay a baked tangent-space normal onto a surface
+vec3 bend3(vec3 n,vec3 t,vec3 b,vec2 m,float k){ m=(m*2.-1.)*k; return normalize(n+t*m.x+b*m.y); }
+
+// travelling light: every interaction sends one of these through the whole world
+vec3 rip(vec3 p){
+  vec3 o=vec3(0.);
+  for(int i=0;i<6;i++){
+    float a=uTime-uRip[i].w;
+    if(a<0.||a>6.) continue;
+    float d=distance(p,uRip[i].xyz)-a*7.;
+    float w=.7+a*.45;
+    float k=max(0.,1.-abs(d)/(w*(d<0.?2.6:.5)));
+    o+=uRipC[i].rgb*(uRipC[i].a*k*k*(1.-a/6.));
+  }
+  return o;
+}
+vec3 lamps(vec3 p, vec3 n){
+  vec3 o=vec3(0.);
+  for(int i=0;i<4;i++){
+    vec3 v=uLit[i].xyz-p; float d2=dot(v,v);
+    o+=uLitC[i]*(max(dot(n,v)*inversesqrt(d2+1e-4)*.65+.35,0.)/(1.+d2*uLit[i].w));
+  }
+  return o;
+}
+// Moon shadows, path traced beforehand on four sheets that follow the land: .05, 1.5, 5 and 8.5 m up. The moon never moves, so a point
+// looks up the sheet above it along the moon's own ray: whatever stands between that sheet and the moon throws its true shadow here.
+float moonH(vec3 p,vec3 n,float h){
+  vec2 m=uMoon.xz/uMoon.y, x=p.xz+n.xz*.14*smoothstep(.15,.6,h); float l=clamp(log2(distance(p,cameraPosition)*.045),0.,4.);
+  if(uBaked<.5) return smoothstep(.22,.62,textureLod(uOpen,wuv(x+m*3.),0.).g);
+  float a=smoothstep(.35,.60,h), b=smoothstep(1.5,1.65,h), c=smoothstep(4.7,5.,h), v;
+  if(b<=0.){ v=a<1.?textureLod(uMoonD,wuv(x),l).r:0.; if(a>0.) v=mix(v,textureLod(uMoonD,wuv(x+m*(1.5-h)),l).g,a); }
+  else { v=c<1.?textureLod(uMoonD,wuv(x+m*max(5.-h,0.)),l).b:0.; if(b<1.) v=mix(textureLod(uMoonD,wuv(x),l).g,v,b); if(c>0.) v=mix(v,mix(textureLod(uMoonD,wuv(x+m*max(8.5-h,0.)),l).a,1.,smoothstep(8.,9.5,h)),c); }
+  v*=v; return max(abs(p.x),abs(p.z))>238.?1.:v;
+}
+// Inside a crown there is no edge between lit and dark: light thins out leaf by leaf. The sheet above a leaf and the sheet below it, read
+// along the same ray of the moon, say how much came in and how much was left; in between it fades. What was lost (sc) went into the leaves around.
+float moonC(vec3 p,float h,out float sc){
+  sc=0.; if(uBaked<.5||h<1.5||max(abs(p.x),abs(p.z))>236.) return moonH(p,vec3(0.),h);
+  vec2 m=uMoon.xz/uMoon.y; float l=clamp(log2(distance(p,cameraPosition)*.045),0.,4.)+.4; vec2 s=h<5.?vec2(1.5,5.):h<8.5?vec2(5.,8.5):vec2(8.5,13.);
+  vec4 A=textureLod(uMoonD,wuv(p.xz-m*(h-s.x)),l), B=h<8.5?textureLod(uMoonD,wuv(p.xz+m*(s.y-h)),l):vec4(1.);
+  float lo=h<5.?A.g:h<8.5?A.b:A.a, hi=h<5.?B.b:h<8.5?B.a:1.; lo*=lo; hi*=hi; lo=min(lo,hi); float f=min((h-s.x)/(s.y-s.x),1.); sc=(hi-lo)*(.35+.65*f); return mix(lo,hi,f);
+}
+float moonlit(vec3 p){ return moonH(p,vec3(0.),max(p.y-textureLod(uHgt,wuv(p.xz),0.).r,0.)); }
+// share of open sky above a point, and (y) how open its surroundings are
+vec2 sky4(vec3 p,float h){ vec2 u=wuv(p.xz); vec4 o=textureLod(uOpen,u,0.); float v=h<2.2?mix(o.r,o.g,sat((h-.1)/2.1)):h<5.?mix(o.g,o.b,(h-2.2)/2.8):h<10.?mix(o.b,o.a,(h-5.)*.2):mix(o.a,1.,sat((h-10.)*.2)); float m=smoothstep(230.,240.,max(abs(p.x),abs(p.z))); return mix(vec2(v,o.g),vec2(.62),m); }
+const float BNC=2.6;
+const vec3 MOON=vec3(.84,.94,1.10);
+float gSh=0.;                          // how much moon reached the last point asked about: spares gloss() from asking again
+// everything but the moon itself: open sky, neon arriving from where it really is, and moonlight at second hand
+struct Air { vec3 g, bn, up, ld; float gs, op, hh; };
+#if defined(CARRY) && defined(FRAG)
+Air air(vec3 p){ Air a; a.g=vLg.rgb; a.gs=vLg.a; a.bn=vLb.rgb; a.op=vLb.a; a.ld=vec3(vLd.x,sqrt(max(1.-dot(vLd.xy,vLd.xy),0.)),vLd.y); a.up=vec3(.115,.085,.060)*vLd.w; a.hh=vLd.z; return a; }
+#else
+Air air(vec3 p){ Air a; vec2 u=wuv(p.xz); a.hh=max(p.y-textureLod(uHgt,u,0.).r,0.); vec2 op=sky4(p,a.hh); a.op=op.x;
+  vec4 g4=textureLod(uGlow,u,1.)*exp(-a.hh*.42); vec3 g=g4.rgb; float live=min(g4.a/(max(g.r,max(g.g,g.b))+1e-4),1.); g=mix(vec3(dot(g,vec3(.30,.45,.25)))*vec3(.92,1.,1.08),g,mix(.45,.92,live)); a.g=g*mix(.46,1.10,live)/(1.+dot(g,vec3(mix(1.3,.55,live))));   // things at rest barely tint their surroundings; what has just been lit truly lights them
+  vec2 gd=textureLod(uGlowD,u,0.).rg; a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,.30,gd.y)+1e-4);
+  a.bn=(uBaked>.5?textureLod(uBounce,u,.5).rgb*mix(1.,.72,sat(a.hh*.2)):vec3(.030,.034,.026)*(.12+1.1*op.y))*uMoonK;   // it carries the colour of what it touched: litter, moss, leaves
+  a.up=vec3(.115,.085,.060)*(uBaked>.5?textureLod(uMoonD,u,5.).r:op.y)*uMoonK*exp(-a.hh*.10);      // and what the moonlit ground nearby sends back up, into the undersides of things
+  return a; }
+#endif
+vec3 around(Air a,vec3 n){
+  float lam=mix(.55+.45*max(n.y,0.),.10+1.25*pow(max(dot(n,a.ld)*.5+.5,0.),2.),a.gs);
+#if defined(CARRY) && defined(FRAG)
+  vec3 sk=vLk;
+#else
+  vec3 sk=textureLod(uSky,skyUV(normalize(vec3(n.x,max(n.y,0.)+.35,n.z))),6.).rgb;
+#endif
+  vec3 c=(sk*vec3(.80,1.,1.22)*(1.35+.90*n.y)+vec3(.0080,.0125,.0235)*(.6+.4*n.y))*(.10+1.25*a.op);   // a clearing sees the whole sky, the deep wood only scraps of it
+  return c+a.bn*(.60+.40*n.y)*BNC+a.up*(.5-.5*n.y)+a.g*lam; }
+vec3 moonOn(float mw){ float mo=max(mw,0.); mo=mix(mo,pow(max(mw*.74+.26,0.),1.6),.45); return MOON*mix(vec3(.80,.96,1.22),vec3(1.03,1.,.95),clamp(mo*1.5,0.,1.))*uMoonK*mo*2.15; }
+// all the light that reaches a surface
+vec3 nightS(vec3 p, vec3 n, float ms, float ao){ Air a=air(p); vec3 c=around(a,n)*ao; float mw=dot(n,uMoon); gSh=0.; if(mw>-.35&&ms>0.){ gSh=moonH(p,n,a.hh); c+=moonOn(mw)*gSh*ms; } return c; }
+vec3 night(vec3 p, vec3 n){ return nightS(p,n,1.,1.); }
+// both faces of a leaf at once, for little more than the price of one
+void night2(vec3 p, vec3 n, out vec3 li, out vec3 bk){ Air a=air(p); float mw=dot(n,uMoon); float sc; gSh=moonC(p,a.hh,sc); vec3 sg=MOON*vec3(.17,.30,.12)*(sc*uMoonK); li=around(a,n)+moonOn(mw)*gSh+sg; bk=around(a,-n)+moonOn(-mw)*gSh+sg; }
+void nightF(vec3 p, vec3 n, float ao, out vec3 li, out vec3 bk){ Air a=air(p); float mw=dot(n,uMoon); gSh=moonH(p,n,a.hh); li=around(a,n)*ao+moonOn(mw)*gSh; bk=around(a,-n)+moonOn(-mw)*gSh; }
+// soft flesh: light goes in at one place and comes out at another, red furthest, so the shadow line is wide and warm and a thin margin glows against the moon
+vec3 wander(vec3 n, vec3 v, float thin){ float mw=dot(n,uMoon), th=max(dot(-v,uMoon),0.); vec3 r=vec3(.70,.45,.30), w=max((mw+r)/(1.+r),0.); w=max(w*w-max(mw,0.)*.8,0.); th*=th; return MOON*(uMoonK*gSh)*(w*1.5+th*th*thin*vec3(2.2,1.5,.95)); }
+// where rain has stayed: flat, damp hollows between the trees. x place, H height map there, up how level the land is
+float puddle(vec2 x, vec4 H, float up){ if(H.b<9.) return 0.; vec4 a=textureLod(uNoise,x*.067+.13,1.), b=textureLod(uNoise,x*.31,1.); return smoothstep(.60,.66,a.r*.74+H.a*.24+(b.r-.5)*.16)*smoothstep(.985,.996,up)*smoothstep(9.,14.,H.b)*(1.-smoothstep(.02,.12,H.g)); }
+// roundness: which side of a small thing faces the light, wherever that light comes from
+float form(vec3 p, vec3 n, vec3 v){ vec2 gd=textureLod(uGlowD,wuv(p.xz),0.).rg; vec3 k=normalize(uMoon*uMoonK*1.1+vec3(gd.x,.25,gd.y)*1.1); float w=max(dot(n,k)*.5+.5,0.); return (.16+1.25*w*w)*mix(.50,1.,smoothstep(0.,.75,max(dot(n,v),0.))); }
+// wet and waxy highlights: a rough mirror of the moon and the sky
+vec3 glossK(vec3 p,vec3 n,vec3 v,float rough,float f0,float sh){
+  float a=rough*rough, nv=max(dot(n,v),0.); vec3 h=normalize(v+uMoon); float nh=max(dot(n,h),0.), nl=max(dot(n,uMoon),0.);
+  float d=nh*nh*(a*a-1.)+1.; float D=a*a/(3.1416*d*d); float F=f0+(1.-f0)*pow(1.-max(dot(h,v),0.),5.);
+  vec3 c=vec3(0.); if(nl>0.) c=MOON*uMoonK*1.15*min(D*.25*F*nl/(max(nv,nl)*(1.-a*.5)+.1),6.)*sh;
+  vec3 r=reflect(-v,n); float up=smoothstep(-.25,.25,r.y); r.y=abs(r.y)+.02; float fr=f0+(1.-f0)*pow(1.-nv,5.)*(1.-rough*.7);
+#if defined(CARRY) && defined(FRAG)
+  if(rough>.28) return c+vLk*fr*mix(.25,1.,up);
+#endif
+  return c+textureLod(uSky,skyUV(normalize(r)),1.+rough*6.).rgb*fr*mix(.25,1.,up);
+}
+vec3 gloss(vec3 p,vec3 n,vec3 v,float rough,float f0){ return glossK(p,n,v,rough,f0,dot(n,uMoon)>0.?moonH(p,n,max(p.y-textureLod(uHgt,wuv(p.xz),0.).r,0.)):0.); }
+// mist: takes the sky's colour at that bearing and scatters nearby neon into the air
+#if defined(CARRY) && defined(FRAG)
+vec3 mist(vec3 c, vec3 wp){ c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),vLf.g*.42); return c*(1.-vLf)+vLs; }
+#else
+vec3 mistF;
+vec3 mist(vec3 c, vec3 wp){
+  vec3 d=wp-cameraPosition; float L=length(d); vec3 r=d/L;
+  if(uSub.y>.5){ vec3 q=1.-exp(-L*vec3(.36,.150,.135)); mistF=q; return c*(1.-q)+brine(r)*q; }   // water swallows red first, and everything soon after
+  vec3 mp=cameraPosition+d*.55; float bank=textureLod(uNoise,mp.xz*.018+uTime*vec2(.0022,.0013),2.).r;
+  float tau=L*(.0185*(.82+.60*uMist)+.062*(.45+1.55*uMist)*smoothstep(.34,.66,bank)*exp(-max(min(wp.y,mp.y)-.3,0.)*.42));
+  vec3 f=1.-exp(-tau*vec3(.84,1.,1.20));                                       mistF=f;   // blue is lost first, and is what the air gives back
+  vec3 s=textureLod(uSky,skyUV(normalize(vec3(r.x,max(r.y,.03),r.z))),3.).rgb;
+  s=aura(s,r,L);
+  vec3 g=textureLod(uGlow,wuv(cameraPosition.xz+d.xz*.45),4.5).rgb
+        +textureLod(uGlow,wuv(wp.xz),4.).rgb;
+  float inMap=step(max(abs(wp.x),abs(wp.z)),240.);
+  c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),f.g*.42);                                // colour fades with distance before shape does
+  { float op=mix(1.,textureLod(uOpen,wuv(mp.xz),3.).g,step(max(abs(mp.x),abs(mp.z)),238.)*exp(-max(mp.y-4.,0.)*.25)); s*=.50+.72*op; }   // air under closed crowns has little to glow with
+  float mr=max(dot(r,uMoon),0.); vec3 veil=MOON*uMoonK*(pow(mr,9.)*.012+pow(mr,2.)*.012+.0060)*(1.-exp(-L*.03));          // air between you and the moonlit side
+  g=mix(vec3(dot(g,vec3(.33)))*vec3(.85,1.,1.2),g,.45); return c*(1.-f)+(s*.95+veil)*f+g*inMap*(f*(.115-.045*uMist)*exp(-max(wp.y,0.)*.16));
+}
+#endif
+#if defined(CARRY) && !defined(FRAG)
+void carry(vec3 p){ vLs=mist(vec3(0.),p); vLf=mistF; Air a=air(p); vLg=vec4(a.g,a.gs); vLb=vec4(a.bn,a.op); vLd=vec4(a.ld.xz,a.hh,a.up.r/.115); vLk=textureLod(uSky,vec2(.5),6.).rgb; }
+#endif
+`;
+
+// The wood breathes. Applied to every vertex as a function of its place in the world, so both eyes, all levels of detail
+// and all neighbours agree. Nothing moves within 3 m (your footing) nor beyond 70 m (your horizon).
+const BREATHE = /* glsl */ `
+void main(){ main0();
+#ifdef CARRY
+  if(gl_Position.z==2.&&gl_Position.w==1.) return; carry(vP);
+#endif
+  float w=gl_Position.w; if(uAcid<.01||w<2.) return;
+  vec3 v=vec3((gl_Position.x-projectionMatrix[2][0]*-w)/projectionMatrix[0][0],(gl_Position.y-projectionMatrix[2][1]*-w)/projectionMatrix[1][1],-w); float L=length(v);
+  float k=smoothstep(3.,16.,L)*(1.-smoothstep(40.,70.,L)); if(k<=0.) return;
+  vec3 p=v*mat3(viewMatrix)+cameraPosition; float t=uTime*.30;
+  vec3 d=vec3(sin(p.y*.55+t+p.z*.21)+.5*sin(p.z*.47-t*.7),.55*sin(p.x*.33+t*.8)+.45*sin(p.z*.29-t),sin(p.x*.41-t*.9)+.5*sin(p.y*.62+t*.6));
+  vec4 q=projectionMatrix*vec4(mat3(viewMatrix)*(d*.0062*min(L,26.)*k*min(uAcid,1.2)),0.); gl_Position.xy+=q.xy; }
+`;
+
+export const FRAG_OUT = /* glsl */ `
+// What the wood has been drawing all along: mirrored six ways, folded into itself four times, slowly turning over.
+// It lives on the surface at a fixed place in the world, comes up in patches, and is brightest when the heartbeat passes.
+vec3 reveal(vec3 c, vec3 p){
+  if(uTrip<.02) return c; float L=distance(p,cameraPosition), far=1.-smoothstep(uReach*.45,uReach,L); if(far<=0.) return c;
+  vec3 dx=dFdx(p), dy=dFdy(p), n=abs(normalize(cross(dx,dy)+1e-9)); float ax=max(n.x,max(n.y,n.z)), px=max(length(dx),length(dy));
+  vec2 q=n.y==ax?p.xz:n.x==ax?p.zy+vec2(0.,.3):p.xy+vec2(.7,.3); float S=n.y==ax?2.6:1.25;
+  vec4 w=textureLod(uNoise,p.xz*.045+p.y*.06+uTime*.0016,4.), w2=textureLod(uNoise,q*.13-uTime*.0021,5.); float kt=uTrip*(1.8-.8*uTrip), up=smoothstep(.98-.50*kt,1.20-.50*kt,w.r*.9+w2.g*.45+.02);
+  if(up<=0.) return c; q+=(w2.rb-.5)*.9;                                     // grown, not ruled
+  vec2 g=q/S; g=abs(mod(g,2.)-1.)*S;                                         // mirrored cells, so no seam ever shows
+  float th=.62+.30*sin(uTime*.031+w.g*3.)+.05*heart(p), s=1., d=1e3, tr=0.; vec2 z=g;
+  z=abs(z); z-=2.*min(dot(vec2(-.8660,.5),z),0.)*vec2(-.8660,.5);
+  for(int i=0;i<3;i++){ z=abs(z)-vec2(.46,.27)*S*.62; z=rot(th+float(i)*.31)*z*1.62; s*=1.62; float e=abs(length(z)-.42*S)/s; if(e<d){ d=e; tr=float(i); } }
+  float wd=.0055+.0035*heart(p), ln=1.-smoothstep(wd,wd+px*1.6,d); ln*=min(1.,wd*2.6/px+.12); float hz=exp(-d*22.);
+  float h=heart(p), l=dot(c,vec3(.3,.5,.2)); vec3 col=pal(.27+.20*sin(p.x*.21+p.z*.17+uTime*.011+w.b*9.)+tr*.06+length(g)*.06);
+  float k=up*far*smoothstep(.5,.72,ax)*uTripG*smoothstep(.04,.4,uTrip);
+  c*=1.-.35*k*(1.-hz); return c+col*(ln*(.05+.24*h)+hz*(.012+.050*h))*k*(1.+.9*uAud.x)*(.55+min(l*5.,.6)); }
+// Pattern surfacing in real matter: slow marbled contours that bend the colour already there. It adds no light where there is none.
+#ifdef LITE
+vec3 acid(vec3 c, vec3 p){ // the same marbling from one reading instead of four
+  float L=distance(p,cameraPosition), k=uAcid*.55*(1.-smoothstep(5.,16.,L)); if(k<.02) return c; float l=dot(c,vec3(.3,.5,.2)); k*=1.-.45*smoothstep(.03,.16,l);
+  vec4 b=texture2D(uNoise,(p.xz+p.y*vec2(.62,-.79))*.27+uTime*vec2(.0012,-.0009)); float ph=(b.r*.65+b.b*.35)*26.-uTime*.20, band=.5+.5*sin(ph); k*=1.-smoothstep(1.2,3.,fwidth(ph));
+  vec3 ir=pal(b.r*2.2+.30+uTime*.004+L*.015); c=mix(c,l*(ir*2.3+.12),k*(.05+.26*band*band)); return c*(1.+k*(.16*band-.10)); }
+#else
+vec3 acid(vec3 c, vec3 p){
+  float L=distance(p,cameraPosition), k=uAcid*.55*(1.-smoothstep(6.,30.,L)); if(k<.01) return c; k*=1.-.45*smoothstep(.03,.16,dot(c,vec3(.3,.5,.2)));   // bright things need no help
+  vec3 fa=abs(normalize(cross(dFdx(p),dFdy(p))+1e-9)); float flatn=1.-smoothstep(.55,.95,fa.y);       // broad and faint underfoot, finer on trunks and caps
+  fa=pow(fa,vec3(3.)); fa/=fa.x+fa.y+fa.z; vec2 q=p.xz+p.y*vec2(.62,-.79); k*=mix(.55,1.,flatn);
+  vec4 a=texture2D(uNoise,q*.15+uTime*vec2(.0014,-.0010)), b=vec4(0.); { vec2 wq=(a.rg-.5)*2.4-uTime*.0036; if(fa.y>.08) b+=fa.y*texture2D(uNoise,(p.xz+wq)*.33); if(fa.x>.08) b+=fa.x*texture2D(uNoise,(p.zy+wq)*.33); if(fa.z>.08) b+=fa.z*texture2D(uNoise,(p.xy+wq)*.33); }
+  float h=b.r*.65+a.b*.35, ph=h*mix(24.,38.,flatn)-uTime*.20, aa=1.-smoothstep(1.2,3.,fwidth(ph)), l=dot(c,vec3(.3,.5,.2));
+  float band=.5+.5*sin(ph), fine=.5+.5*sin(ph*3.+b.g*8.)*flatn*(1.-smoothstep(.5,1.2,fwidth(ph)));
+  float an=(band-.5)*.9*k*aa*smoothstep(.004,.04,l), cs=cos(an), sn=sin(an); vec3 g=vec3(.57735); c=max(c*cs+cross(g,c)*sn+g*dot(g,c)*(1.-cs),0.);
+  vec3 ir=pal(h*2.2+.30+uTime*.004+L*.015); c=mix(c,l*(ir*2.3+.12),k*aa*(.05+.24*band*band));
+  return c*(1.+k*aa*(.30*band*fine-.10));
+}
+#endif
+// Detail without end: three sizes of the same grown pattern, one fading out as you approach while a finer one fades in
+vec3 lace(vec3 c, vec3 p){
+  float L=distance(p,cameraPosition);
+#ifdef LITE
+  float k=1.-smoothstep(1.2,3.2,L);
+#else
+  float k=1.-smoothstep(1.4,5.,L);
+#endif
+  if(k<.01) return c;
+  vec3 n=normalize(cross(dFdx(p),dFdy(p))+1e-9), an=abs(n)+(texture2D(uNoise,p.xz*2.+p.y*1.7).rgb-.5)*.35;
+  bool top=an.y>max(an.x,an.z), side=an.x>an.z; vec2 q=top?p.xz:side?p.zy:p.xy, m=top?uMoon.xz:side?uMoon.zy:uMoon.xy;
+  float px=max(length(dFdx(p)),length(dFdy(p)))*1024., lv=-log2(max(L,.06)*.62), i=floor(lv), f=lv-i; vec3 o=vec3(0.); float w=0.;
+  for(int j=0;j<3;j++){ float l=i+float(j), s=exp2(l), g=j==0?1.-f:j==1?1.:f; mat2 r=rot(l*1.3); vec4 t=textureLod(uLace,r*q*s+l*.37,max(log2(px*s),0.)); o+=vec3(dot((t.rg-.5)*r,m),t.b,t.a)*g*vec3(1.,1.,1.); w+=g; }
+  o/=w; float up=top?.55:1.; k*=up; float groove=1.-smoothstep(.25,.62,o.y);
+  c*=clamp(1.+o.x*2.3*k,.5,1.7)*mix(1.,.55+.80*o.y,k*.85);
+  float l0=dot(c,vec3(.3,.5,.2)); vec3 ir=pal(o.z*.9+q.x*.13+q.y*.09+.35+uTime*.006);
+  c=mix(c,l0*(ir*2.2+.15),k*uAcid*.12*groove);
+  return c+ir*groove*groove*uAcid*k*(1.-smoothstep(.25,1.3,L))*.020; }       // only for those who come very close
+vec3 mistW(vec3 c, vec3 p){ return mist(acid(c,p),p); }
+vec3 mistR(vec3 c, vec3 p){ return mist(reveal(acid(lace(c,p),p),p),p); }
+vec3 mistA(vec3 c, vec3 p){ return mist(acid(lace(c,p),p),p); }
+void finish(vec3 c, float a){
+  c=max(c,vec3(0.))*uEye*uLight;
+  float l=dot(c,vec3(.3,.5,.2));
+  // in the dark, rods take over: reds sink, blue-greens lift, colour thins out
+  float rod=dot(c,vec3(.05,.52,.55)); c=mix(c,rod*vec3(.74,1.,1.24),.30*(1.-.6*uAcid)*smoothstep(.3,.9,uEye)*(1.-smoothstep(.004,.075,l)));
+  // vivid where something truly glows, untouched in the dark; and no glow may grow loud enough to drown the night
+  { float hi=max(c.r,max(c.g,c.b)), lo=min(c.r,min(c.g,c.b)), v=smoothstep(.02,.14,l)*smoothstep(.25,.7,(hi-lo)/(hi+1e-4)); c=max(mix(vec3(l),c,1.+.55*v+.42*uTrip),0.); c*=1./(1.+max(l-.30,0.)*1.0*v); }
+  { float hi=max(c.r,max(c.g,c.b)), lo=min(c.r,min(c.g,c.b)), s=(hi-lo)/(hi+1e-4); c=mix(c,vec3(hi*.45+l*.55),.20*smoothstep(.55,1.,s)*(1.-.6*uTrip)); }   // nothing in nature is one pure colour
+  c+=max(l-1.,0.)*.25;                 // hot cores bleach towards white
+  // AgX film curve: bright colour bleaches the way film does, instead of clipping to a pure hue; then a night grade
+  c=mat3(.842479,.0423283,.0423757,.0784336,.878469,.0784336,.0792237,.0791661,.879143)*(c*1.80);
+  c=clamp((log2(max(c,1e-10))+13.9)/17.93,0.,1.); vec3 x2=c*c, x4=x2*x2;
+  c=max(15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232,0.);
+#ifdef LITE
+  // the same curve and the same grade, with square roots instead of nine powers (within half a step of the full one)
+  float lg=dot(c,vec3(.2126,.7152,.0722)); c*=sqrt(c)*.985; lg*=sqrt(lg)*.985; c=max(lg+(c-lg)*1.20,0.);
+  c=max(mat3(1.19688,-.0528969,-.0529716,-.0980209,1.1519,-.0980435,-.0990297,-.0989612,1.15107)*c,0.);
+  vec3 q2=c*c; c*=max(q2-.03315*c+.00054,0.)/(q2-.03929*c+.00384); gl_FragColor=vec4(c,a);
+#else
+  float lg=dot(c,vec3(.2126,.7152,.0722)); c=pow(c,vec3(1.52)); lg=pow(lg,1.52); c=max(lg+(c-lg)*1.20,0.);
+  c=mat3(1.19688,-.0528969,-.0529716,-.0980209,1.1519,-.0980435,-.0990297,-.0989612,1.15107)*c; c=pow(max(c,0.),vec3(2.2));
+  gl_FragColor=vec4(c,a);
+  #include <colorspace_fragment>
+#endif
+  // dither: 8-bit panels band badly in near-black gradients
+  gl_FragColor.rgb+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;
+}
+`;
+
+// every material made here can be switched between its full and its lite self; both stay compiled once seen
+const MATS = [],
+  DEF = {};
+export const lite = { on: false };
+export function dress(d) {
+  for (const k in DEF) delete DEF[k];
+  const { PRE, PLAIN, ...rest } = d;
+  Object.assign(DEF, rest);
+  lite.on = 'LITE' in d;
+  for (const m of MATS) {
+    m.defines = { ...m.own, ...DEF };
+    if (PRE !== undefined && 'LEAFY' in m.own) m.defines.PRE = '';
+    if (PLAIN && PLAIN === m.tag) m.defines.PLAIN = '';
+    m.dressed?.(m.defines);
+    m.needsUpdate = true;
+  }
+}
+export function mat(vs, fs, opts = {}, extra = {}, defs = {}) {
+  const own = { ...defs, ...(/varying vec3 [^;]*\bvP\b/.test(vs) ? { HAS_P: '' } : {}) },
+    m = new THREE.ShaderMaterial({
+      uniforms: { ...U, ...extra },
+      vertexShader: COMMON + vs.replace(/void\s+main\s*\(\s*\)/, 'void main0()') + BREATHE,
+      fragmentShader:
+        '#define FRAG\n' +
+        COMMON +
+        FRAG_OUT +
+        fs
+          .replace(/\bmist\(/g, 'mistA(')
+          .replace(
+            /void\s+main\s*\(\s*\)\s*\{/,
+            '$&\n#if defined(FLAT) || (defined(PLAIN) && !defined(LEAFY))\n  gl_FragColor=vec4(.010,.018,.022,1.); return;\n#endif\n',
+          ),
+      ...opts,
+      defines: { ...own, ...DEF },
+    });
+  m.own = own;
+  MATS.push(m);
+  return m;
+}
+// lets a Field dissolve one level of detail into the next: iF 0 whole, +k arriving, -k leaving, both by the same grain so together they are always one plant
+export function soften(m) {
+  const v = m.vertexShader,
+    f = m.fragmentShader;
+  m.soft = true;
+  m.vertexShader = 'attribute float iF; varying float vFd;\n' + v.replace(/void main0\(\)\s*\{/, '$& vFd=iF;');
+  m.fragmentShader =
+    'varying float vFd;\n' +
+    f.replace(
+      /void\s+main\s*\(\s*\)\s*\{/,
+      '$&\n#ifdef PREDONE\n if(uFirst>.5)\n#endif\n if(vFd!=0.){ float g=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if(vFd>0.?g>=vFd:g<-vFd) discard; }\n',
+    );
+  if (m.vertexShader.indexOf('vFd=iF') < 0 || m.fragmentShader.indexOf('discard; }') < 0)
+    throw new Error('soften: main not found');
+  return m;
+}
+// JS twin of pal()
+export function pal(h, out = new THREE.Vector3()) {
+  const f = (o) => {
+    const c = 0.5 + 0.5 * Math.cos(6.28318 * (h + o));
+    return c * c;
+  };
+  return out.set(f(0), f(0.33), f(0.67));
+}

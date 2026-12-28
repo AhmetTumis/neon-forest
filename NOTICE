@@ -1,0 +1,10 @@
+Required Notice: Copyright 2026 Berkay Labs (https://forest.berkaylabs.com)
+
+Neon Forest comes under two licences, both for non-commercial use only:
+
+- The code (everything not named below): PolyForm Noncommercial License 1.0.0, see LICENSE.md
+- The art and the words (bake/, the texts in README.md and STRATEGY.md, the words shown on the page,
+  and pictures, recordings and videos made of the world):
+  Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see LICENSE-ART.txt
+
+vendor/ holds three.js, which is not ours: MIT licence, see vendor/LICENSE-three.txt

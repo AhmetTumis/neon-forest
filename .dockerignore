@@ -1,0 +1,8 @@
+*
+!index.html
+!src
+!vendor
+!bake
+!docker/build.mjs
+!docker/nginx.conf
+**/.*

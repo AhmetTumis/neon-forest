@@ -1,0 +1,7 @@
+# Copy this to deploy.conf (git ignores that one) and put in your own.
+SITE=https://forest.example.com      # where visitors go
+HOST=my-server                       # as in: ssh my-server
+FOLDER=containers/neon-forest        # on the server, inside your home folder
+# Only if the big files should come from Cloudflare R2. Left empty, your server sends them itself.
+STORE=                               # the bucket's public address, such as https://files.example.com
+BUCKET=                              # the bucket's name

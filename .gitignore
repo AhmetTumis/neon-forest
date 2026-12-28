@@ -1,0 +1,27 @@
+# yours alone: keys, measurements of your own walks, your server
+.cert/
+logs/
+deploy.conf
+docker/forest.nginx
+.env*
+*.pem
+*.key
+
+# made again whenever needed
+node_modules/
+package-lock.json
+dist/
+out/
+work/
+big.conf
+csp.conf
+
+# the computer's and the editors' own
+.DS_Store
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.vscode/
+.idea/
+*.log
+*.tar.gz

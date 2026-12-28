@@ -1,0 +1,15 @@
+# /etc/systemd/system/run-neonforest.mount
+# A tiny folder in memory for the container's socket. nosymfollow: a hijacked container
+# cannot swap its socket for a link that leads the Pi's nginx somewhere else.
+[Unit]
+Description=Socket folder for the Neon Forest container
+Before=docker.service nginx.service
+
+[Mount]
+What=tmpfs
+Where=/run/neonforest
+Type=tmpfs
+Options=size=64k,nr_inodes=16,mode=0711,uid=64101,gid=64101,nosuid,nodev,noexec,nosymfollow
+
+[Install]
+WantedBy=local-fs.target

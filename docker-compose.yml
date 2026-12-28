@@ -1,0 +1,19 @@
+name: neon-forest
+services:
+  neon-forest:
+    build: { context: ., args: { STORE: "${STORE:-}" } }   # from deploy.conf
+    image: local/neon-forest
+    container_name: neon-forest
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=8m,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 24
+    shm_size: 1m
+    ipc: private
+    cpus: 1
+    network_mode: none               # no way out: not to the Pi, the home network or the internet
+    volumes: ["/run/neonforest:/sock"] # the only door: one socket, see docker/run-neonforest.mount
+    ulimits: { core: 0, nofile: 1024 }   # memory: see the Dockerfile's last line (this Pi's kernel has no container memory limit)
+    logging: { driver: json-file, options: { max-size: "5m", max-file: "2" } }
