@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { U, pal, mat, soften } from './glsl.js';
 import { ahead, forget, share } from './load.js';
 import { Credit } from './credit.js';
-import { headset, phone, sharpen, shed } from './lean.js';
+import { headset, phone, real, sharpen, shed } from './lean.js';
 import { groupLights, loadBake, Glow } from './light.js';
 import {
   rng,
@@ -67,6 +67,7 @@ import { Birds } from './birds.js';
 import { Fx, PX } from './fx.js';
 import { Sound, DEG_HUE, degOf } from './audio.js';
 import { Night } from './night.js';
+import { Post } from './post.js';
 import { Perf } from './perf.js';
 import { dress, lite } from './glsl.js';
 import { Trial } from './trial.js';
@@ -1130,7 +1131,10 @@ async function grow() {
   say('Waking the light');
   await tick();
   sky.paint();
-  renderer.compile(scene, camera);
+  if (real) {
+    post = new Post(renderer);
+    post.warm(scene, camera);
+  } else renderer.compile(scene, camera);
 }
 
 // a line every 5 s into logs/ on the serving computer (read it with: node perf.mjs), only on your own network, never on the public site. ?log=0 turns it off.
@@ -1153,7 +1157,8 @@ const perf = new Perf(),
     };
   };
 // a small card low in view, for the test to talk through
-let meter;
+let meter,
+  post = null; // ?real=1 : see post.js
 function makeMeter() {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -1166,7 +1171,7 @@ function makeMeter() {
   m.position.set(0, -0.28, -1);
   m.renderOrder = 100;
   camera.add(m);
-  meter = { c: c.getContext('2d'), t };
+  meter = { c: c.getContext('2d'), t, m };
 }
 // ?stats=1, or P while walking : see hud.js
 let hud = null;
@@ -2595,6 +2600,7 @@ function frame(now) {
   } else if (started && awake && !(trial && xr)) locomote(dt);
   rig.updateMatrixWorld(true);
   fx.begin();
+  fx.dim = post?.bloom && !xr ? 0.34 : 1;
   updateHands(dt);
   if (started) {
     updateOrbs(dt);
@@ -2778,7 +2784,11 @@ function frame(now) {
         o.visible = false;
         shown.push(o);
       }
-  renderer.render(scene, camera);
+  if (post && !xr) post.frame(scene, camera, dt, [veil, meter?.m, hud?.m, credit.m]);
+  else {
+    post?.free();
+    renderer.render(scene, camera);
+  }
   for (const o of shown) o.visible = true;
   // steady frame rate comes before everything else
   if (!awake || wake) return;
@@ -2970,6 +2980,9 @@ document.addEventListener('visibilitychange', () => {
 window.__w = {
   get credit() {
     return credit;
+  },
+  get post() {
+    return post;
   },
   U,
   swim,

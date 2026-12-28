@@ -227,6 +227,7 @@ void main(){ main0();
 `;
 
 export const FRAG_OUT = /* glsl */ `
+const float LAID=3.0;
 // What the wood has been drawing all along: mirrored six ways, folded into itself four times, slowly turning over.
 // It lives on the surface at a fixed place in the world, comes up in patches, and is brightest when the heartbeat passes.
 vec3 reveal(vec3 c, vec3 p){
@@ -283,8 +284,8 @@ vec3 lace(vec3 c, vec3 p){
 vec3 mistW(vec3 c, vec3 p){ return mist(acid(c,p),p); }
 vec3 mistR(vec3 c, vec3 p){ return mist(reveal(acid(lace(c,p),p),p),p); }
 vec3 mistA(vec3 c, vec3 p){ return mist(acid(lace(c,p),p),p); }
-void finish(vec3 c, float a){
-  c=max(c,vec3(0.))*uEye*uLight;
+// what a camera and an eye make of the light: once for every material, or with ?real=1 once for the whole picture (post.js)
+void film(vec3 c, float a){
   float l=dot(c,vec3(.3,.5,.2));
   // in the dark, rods take over: reds sink, blue-greens lift, colour thins out
   float rod=dot(c,vec3(.05,.52,.55)); c=mix(c,rod*vec3(.74,1.,1.24),.30*(1.-.6*uAcid)*smoothstep(.3,.9,uEye)*(1.-smoothstep(.004,.075,l)));
@@ -310,6 +311,18 @@ void finish(vec3 c, float a){
   // dither: 8-bit panels band badly in near-black gradients
   gl_FragColor.rgb+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;
 }
+void finish(vec3 c, float a){
+  c=max(c,vec3(0.))*uEye*uLight;
+#ifdef HDR
+#ifdef ADDS
+  // light laid over light: the film's curve comes after the sum now and flattens it. LAID gives that back, the more the brighter a thing glows; faint stars and beams need none
+  { float l=dot(c,vec3(.3,.5,.2)); c*=1.+LAID*l/(l+.02); }
+#endif
+  gl_FragColor=vec4(min(c,vec3(99.)),a);
+#else
+  film(c,a);
+#endif
+}
 `;
 
 // every material made here can be switched between its full and its lite self; both stay compiled once seen
@@ -331,8 +344,18 @@ export function dress(d) {
     m.needsUpdate = true;
   }
 }
+// with ?real=1 on a screen the materials hand on plain linear light, and post.js develops it. In the headset they finish it themselves
+export function linear(on) {
+  if ('HDR' in STAY === on) return;
+  for (const d of [STAY, DEF, ...MATS.map((m) => m.defines)]) on ? (d.HDR = '') : delete d.HDR;
+  for (const m of MATS) m.needsUpdate = true;
+}
 export function mat(vs, fs, opts = {}, extra = {}, defs = {}) {
-  const own = { ...defs, ...(/varying vec3 [^;]*\bvP\b/.test(vs) ? { HAS_P: '' } : {}) },
+  const own = {
+      ...defs,
+      ...(/varying vec3 [^;]*\bvP\b/.test(vs) ? { HAS_P: '' } : {}),
+      ...(real && opts.blending === THREE.AdditiveBlending ? { ADDS: '' } : {}),
+    },
     m = new THREE.ShaderMaterial({
       uniforms: { ...U, ...extra },
       vertexShader: COMMON + vs.replace(/void\s+main\s*\(\s*\)/, 'void main0()') + BREATHE,
