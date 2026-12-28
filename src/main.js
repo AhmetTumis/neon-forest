@@ -1945,7 +1945,7 @@ cv.addEventListener('pointermove', (e) => {
   drag.y = e.clientY;
   drag.m += Math.abs(dx) + Math.abs(dy);
   if (drag.m > (drag.finger ? 12 : 6) && !H[0].orb) H[0].down = false;
-  if (!H[0].orb) turnBy(dx, dy, drag.finger ? 0.0052 : 0.0035);
+  if (!H[0].orb) turnBy(dx, dy, drag.finger ? -0.0052 : 0.0035); // a thumb steers like a stick: you look where it goes. A dragged mouse pulls the picture along
 });
 const up = (e) => {
   if (e.pointerId === thumb.id) {
