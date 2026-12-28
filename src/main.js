@@ -1,3 +1,5 @@
+import { benching, tally, Hud, version } from './hud.js';
+import { bench, SIZE } from './bench.js';
 import * as THREE from 'three';
 import { U, pal, mat, soften } from './glsl.js';
 import { ahead, forget, share } from './load.js';
@@ -66,7 +68,7 @@ import { Fx, PX } from './fx.js';
 import { Sound, DEG_HUE, degOf } from './audio.js';
 import { Night } from './night.js';
 import { Perf } from './perf.js';
-import { dress } from './glsl.js';
+import { dress, lite } from './glsl.js';
 import { Trial } from './trial.js';
 import { Trip, Visions, Magic, magicSpots } from './trip.js';
 import { Trail, Prints, Calm, Lander, Feel } from './touch.js';
@@ -79,13 +81,14 @@ const renderer = new THREE.WebGLRenderer({
   powerPreference: 'high-performance',
   stencil: false,
 });
+tally(renderer.getContext());
 sharpen(renderer.getContext());
 renderer.setClearColor(0x010208);
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
 renderer.xr.setFoveation(0.55); // sharpness: ?scale= wins; otherwise what the last visit could hold steadily
 const q0 = new URLSearchParams(location.search),
-  asked = +q0.get('scale'),
+  asked = +q0.get('scale') || (benching ? 1 : 0),
   kept = () => {
     try {
       return +localStorage.getItem('sharp2') || 0.7;
@@ -124,7 +127,7 @@ const modest = (() => {
     return false;
   }
 })();
-if (!q0.has('full') && (headset || phone || modest || q0.has('lite') || q0.has('test')))
+if (!q0.has('full') && (headset || phone || (modest && !benching) || q0.has('lite') || q0.has('test')))
   dress(q0.has('pre') ? { LITE: '', PRE: '' } : { LITE: '' });
 const scene = new THREE.Scene(),
   camera = new THREE.PerspectiveCamera(72, 1, 0.06, 1400),
@@ -137,8 +140,7 @@ const RES = asked || Math.min(devicePixelRatio, phone ? 1.5 : 1.75),
   RMIN = Math.min(RES, phone ? 0.75 : 0.7);
 let res = phone ? Math.min(RES, 1.15) : RES;
 const resize = () => {
-  const w = innerWidth,
-    h = innerHeight;
+  const [w, h] = benching ? SIZE : [innerWidth, innerHeight];
   renderer.setPixelRatio(res);
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
@@ -1123,7 +1125,7 @@ async function grow() {
   makeFar(scene);
   makeVeil();
   credit = new Credit(scene, renderer);
-  if (q0.has('stats')) makeMeter();
+  if (q0.has('stats') && !benching) showHud();
   visions.m.visible = sky.web.visible = true;
   say('Waking the light');
   await tick();
@@ -1150,7 +1152,7 @@ const perf = new Perf(),
       hz: Math.round(renderer.xr.getSession()?.frameRate || 0),
     };
   };
-// ?stats=1 : what the headset itself measures, on a small card low in view
+// a small card low in view, for the test to talk through
 let meter;
 function makeMeter() {
   const c = document.createElement('canvas');
@@ -1164,15 +1166,40 @@ function makeMeter() {
   m.position.set(0, -0.28, -1);
   m.renderOrder = 100;
   camera.add(m);
-  meter = { c: c.getContext('2d'), t, f: [], at: 0 };
+  meter = { c: c.getContext('2d'), t };
+}
+// ?stats=1, or P while walking : see hud.js
+let hud = null;
+function showHud() {
+  if (hud) return hud.show(!hud.on);
+  hud = new Hud(renderer, camera, () => {
+    const h = U.uHead.value;
+    return {
+      sharp: renderer.xr.isPresenting ? sharp0().toFixed(2) : res.toFixed(2),
+      detail: Q.toFixed(2),
+      x: h.x.toFixed(0),
+      z: h.z.toFixed(0),
+      lite: lite.on,
+    };
+  });
+  if (logging) version().then((v) => (hud.version = v?.name || ''));
+}
+// one frame, timed from outside
+function timed(now) {
+  const raw = now - last;
+  if (!hud?.on) return frame(now);
+  const a = performance.now();
+  hud.clock.begin();
+  frame(now);
+  hud.clock.end();
+  hud.frame(raw, performance.now() - a, (renderer.xr.isPresenting ? target : 1 / 60) * 1000);
 }
 // ?test=1 : see trial.js
 let trial = null,
   repaint = true;
 const away = new Set();
-function makeTrial() {
-  makeMeter();
-  meter.show = 1;
+// the kinds of things that can be left out, to see what each costs
+function kinds() {
   const water = [],
     skies = [],
     known = new Set(),
@@ -1193,6 +1220,11 @@ function makeTrial() {
   });
   G.small.push(...floor.L.map((l) => l.m).filter(Boolean), litter);
   G.trees = treeFields.flatMap((f) => f.sets.map((s) => s.m));
+  return G;
+}
+function makeTrial() {
+  makeMeter();
+  const G = kinds();
   const spots = [
     [0, 0, 0],
     [15, 38, 0],
@@ -1240,29 +1272,6 @@ function makeTrial() {
       renderer.xr.setFoveation(k === 'fovea' ? 0 : 1);
     },
   });
-}
-function measure(ms) {
-  if (meter.show) return;
-  const m = meter;
-  m.f.push(ms);
-  if (T - m.at < 1) return;
-  m.at = T;
-  const f = m.f.sort((a, b) => a - b),
-    avg = f.reduce((a, b) => a + b, 0) / f.length,
-    i = renderer.info.render,
-    g = m.c;
-  g.fillStyle = '#000c';
-  g.fillRect(0, 0, 512, 128);
-  g.fillStyle = '#9bd';
-  g.font = '30px sans-serif';
-  g.fillText(`${(1000 / avg).toFixed(0)} fps   ${avg.toFixed(1)} ms   worst ${f[f.length - 1].toFixed(0)} ms`, 14, 46);
-  g.fillText(
-    `${(i.triangles / 1e3).toFixed(0)}k tri  ${i.calls} calls  detail ${Q.toFixed(2)}  sharp ${sharp0().toFixed(2)}`,
-    14,
-    96,
-  );
-  m.t.needsUpdate = true;
-  m.f = [];
 }
 // under water there is no sky to draw, and far enough out no wood either: the water hides them, so they cost nothing
 let dry = null;
@@ -1999,6 +2008,7 @@ root.onkeydown = (e) => {
   if (desk && /Arrow|Space/.test(e.code)) e.preventDefault();
   if (e.code === 'Escape' || e.code === 'KeyQ') soberUp();
   if (e.code === 'KeyM' && desk && !e.repeat) sound.toggle();
+  if (e.code === 'KeyP' && desk && !e.repeat) showHud();
   if (e.code === 'Period') trip.adjust(0.15);
   if (e.code === 'Comma') trip.adjust(-0.15);
 };
@@ -2753,7 +2763,6 @@ function frame(now) {
     acid = lerp(acid, to, 1 - Math.exp(-dt / (trip.leaving ? 0.8 : to > acid ? 16 : 6)));
     U.uAcid.value = Math.min(acid * dial, 1.6);
   }
-  if (meter) measure(raw * 1000);
   if (started) sky.wander(dt);
   renderer.info.reset();
   if (repaint && fr % (xr ? 4 : 2) === 0) sky.paint();
@@ -2922,7 +2931,17 @@ document.addEventListener('visibilitychange', () => {
   yaw = 0;
   camera.position.set(0, 1.62, 0);
   rig.position.y = height(0, 0);
-  renderer.setAnimationLoop(frame);
+  if (benching) {
+    cv.classList.add('lit');
+    say('');
+    bench({ w: window.__w, frame, parts: kinds, away, lite: lite.on }).catch((e) => {
+      console.error(e);
+      $('ui').classList.remove('gone');
+      say('The measurement stopped: ' + e.message);
+    });
+    return;
+  }
+  renderer.setAnimationLoop(timed);
   $('ui').classList.add('ready');
   cv.classList.add('lit');
   say('');

@@ -4,7 +4,8 @@
 import http from 'node:http';
 import https from 'node:https';
 import { appendFile, mkdir, stat } from 'node:fs/promises';
-import { existsSync, readFileSync, mkdirSync, createReadStream } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, mkdirSync, createReadStream } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join, extname, dirname } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -19,6 +20,87 @@ const root = dirname(fileURLToPath(import.meta.url)),
     '.png': 'image/png',
     '.webp': 'image/webp',
   };
+// which version is being served: the last commit, and a short print of the code itself, so that two runs with different edits are never taken for the same
+const version = () => {
+  const git = (...a) =>
+      execFileSync('git', ['--no-optional-locks', ...a], { cwd: root, stdio: ['ignore', 'pipe', 'ignore'] })
+        .toString()
+        .trim(),
+    h = createHash('sha1').update(readFileSync(join(root, 'index.html')));
+  for (const f of readdirSync(join(root, 'src')).sort())
+    if (/^\w[\w.-]*\.m?js$/.test(f)) h.update(readFileSync(join(root, 'src', f)));
+  const v = { commit: '', subject: '', edited: false, code: h.digest('hex').slice(0, 7) };
+  try {
+    [v.commit, v.subject] = git('log', '-1', '--format=%h%n%s').split('\n');
+    v.edited = !!git('status', '--porcelain', '--', 'src', 'index.html');
+  } catch {
+    // no git here (in Docker, say): its own diary still tells the last commit, though not whether anything was edited since
+    try {
+      const l = readFileSync(join(root, '.git/logs/HEAD'), 'utf8').trim().split('\n').pop();
+      v.commit = l.split(' ')[1].slice(0, 7);
+      v.subject = l.split('\t')[1]?.replace(/^commit[^:]*: /, '') || '';
+    } catch {}
+  }
+  v.name = v.commit
+    ? `${v.commit}${v.edited ? ' + edits ' + v.code : ''} ${v.subject}`.slice(0, 120)
+    : 'code ' + v.code;
+  return v;
+};
+// one run of ?bench=1: known fields, numbers and short words, one line each in logs/bench.jsonl, with the version it belongs to
+const bench = async (q, s) => {
+  const end = (c) => {
+    s.writeHead(c);
+    s.end();
+  };
+  if (!/^application\/json/.test(q.headers['content-type'] || '')) return end(415);
+  try {
+    let b = '';
+    for await (const c of q) {
+      b += c;
+      if (b.length > 65536) return end(413);
+    }
+    const r = JSON.parse(b),
+      num = (v) => (Number.isFinite(v) ? v : 0),
+      word = (v, n = 120) =>
+        String(v ?? '')
+          .replace(/[^\x20-\x7e]/g, '')
+          .slice(0, n),
+      nums = (o) =>
+        Object.fromEntries(
+          Object.entries(o || {})
+            .slice(0, 12)
+            .map(([k, v]) => [word(k, 20), num(v)]),
+        );
+    if (!Array.isArray(r.views) || !r.views.length) return end(400);
+    const f = join(root, 'logs', 'bench.jsonl'),
+      { commit, subject, edited, code } = version(),
+      line = {
+        at: new Date().toISOString(),
+        commit,
+        subject,
+        edited,
+        code,
+        brief: !!r.brief,
+        flags: word(r.flags),
+        lite: !!r.lite,
+        width: num(r.width),
+        height: num(r.height),
+        gpu: word(r.gpu),
+        browser: word(r.browser, 30),
+        load: num(r.load),
+        memory: nums(r.memory),
+        views: r.views
+          .slice(0, 12)
+          .map(({ name, parts, ...v }) => ({ name: word(name, 20), ...nums(v), parts: nums(parts) })),
+      };
+    await mkdir(join(root, 'logs'), { recursive: true });
+    if ((await stat(f).catch(() => ({ size: 0 }))).size > 2e7) return end(507);
+    await appendFile(f, JSON.stringify(line) + '\n');
+    end(204);
+  } catch {
+    end(400);
+  }
+};
 // the headset's own measurements: numbers only, known names only, at most 20 MB a day, into logs/
 const KEYS = [
   'visit',
@@ -89,7 +171,12 @@ const h = async (q, s) => {
     s.writeHead(c);
     s.end();
   };
+  if (q.method === 'POST' && q.url === '/bench') return bench(q, s);
   if (q.method !== 'GET' && q.method !== 'HEAD') return no(405);
+  if (q.url === '/version') {
+    s.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+    return s.end(q.method === 'HEAD' ? '' : JSON.stringify(version()));
+  }
   let p = q.url.split('?')[0];
   if (p === '/') p = '/index.html';
   if (!OPEN.test(p)) return no(404);
@@ -109,7 +196,7 @@ const port = +(process.env.PORT || 8080),
   ip = Object.values(os.networkInterfaces())
     .flat()
     .find((i) => i.family === 'IPv4' && !i.internal)?.address;
-http.createServer(h).listen(port, '127.0.0.1', () => console.log(`This computer      http://localhost:${port}`));
+http.createServer(h).listen(port, process.env.BIND || '127.0.0.1', () => console.log(`This computer      http://localhost:${port}`));
 try {
   const d = join(root, '.cert');
   if (!existsSync(join(d, 'key.pem'))) {
