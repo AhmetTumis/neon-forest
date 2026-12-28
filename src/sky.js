@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
 import { rng, clamp, lerp, sstep } from './world.js';
+import { NIGHT } from './lean.js';
 
 // right ascension (h), declination (deg), magnitude, colour index B-V
 const CAT =
@@ -142,7 +143,8 @@ export function makeSky(scene, renderer) {
     ph = full * 2 * Math.PI,
     lit = (1 - Math.cos(ph)) / 2,
     sun = new THREE.Vector3(Math.sin(ph), 0, -Math.cos(ph)).applyAxisAngle(new THREE.Vector3(0, 0, 1), 0.38);
-  U.uMoonK.value = 0.7 * (0.6 + 0.4 * lit);
+  U.uMoonS.value = 0.7 * (0.6 + 0.4 * lit);
+  U.uMoonK.value = U.uMoonS.value * NIGHT.moon;
 
   // ---------- the painted sky: rgb light, a how much starlight gets through ----------
   const N = 640,
@@ -165,7 +167,7 @@ export function makeSky(scene, renderer) {
       uNoise: U.uNoise,
       uMoon: U.uMoon,
       uDream: U.uDream,
-      uMoonK: U.uMoonK,
+      uMoonK: U.uMoonS,
       uMist: U.uMist,
       uMW: { value: galaxy },
       uGal: gal,
@@ -382,10 +384,10 @@ export function makeSky(scene, renderer) {
       if(r<1.02){ vec2 p=vU/max(1.,r+.001); vec3 n=vec3(p,sqrt(max(1.-dot(p,p),0.))); vec4 t=texture2D(uLuna,p/1.02*.5+.5); float rim=smoothstep(.10,.48,n.z); vec3 m=normalize(n-vec3((t.rg-.5)*1.15*rim,0.));   // relief rests at the limb, where one pixel holds a hundred craters
         float m0=max(dot(m,uSun),0.)*smoothstep(-.02,.06,dot(n,uSun)), li=2.*m0/(m0+max(n.z,.12)); li=min(li,1.25)*mix(1.,mix(.78,1.,sqrt(n.z)),.8);      // dust scatters straight back, so the limb darkens only gently
         vec3 al=mix(vec3(.66,.67,.70),vec3(1.,.975,.93),t.b)*t.b*t.b*.72; c=al*(li*.95+.008); float am=1./(max(uMoon.y,0.)+.05); c*=exp(-vec3(.03,.06,.11)*(am-1.)); c*=disc; }
-      float q=max(r-1.,0.); float halo=(exp(-q*2.2)*.0018+exp(-q*6.)*.0050)*uMoonK*(1.-smoothstep(1.6,3.9,r));
+      float q=max(r-1.,0.); float halo=(exp(-q*2.2)*.0018+exp(-q*6.)*.0050)*uMoonS*(1.-smoothstep(1.6,3.9,r));
       c+=vec3(.62,.70,.86)*halo;
       // corona: when thin cloud crosses the moon its droplets spread the light into soft rings, blue inside, rust outside
-      float cloud=1.-smoothstep(.35,.92,textureLod(uSky,skyUV(uMoon),1.).a/exp(-.16/(max(uMoon.y,0.)+.028))); vec3 x=(r-1.)/vec3(1.55,1.38,1.22); vec3 ring=exp(-x*x*1.5)*.55+exp(-pow((x-1.75)/.34,vec3(2.)))*.16; c+=ring*vec3(1.,.97,.93)*cloud*.022*uMoonK*(1.-disc)*(1.-smoothstep(3.0,3.9,r)); finish(c,disc); }`,
+      float cloud=1.-smoothstep(.35,.92,textureLod(uSky,skyUV(uMoon),1.).a/exp(-.16/(max(uMoon.y,0.)+.028))); vec3 x=(r-1.)/vec3(1.55,1.38,1.22); vec3 ring=exp(-x*x*1.5)*.55+exp(-pow((x-1.75)/.34,vec3(2.)))*.16; c+=ring*vec3(1.,.97,.93)*cloud*.022*uMoonS*(1.-disc)*(1.-smoothstep(3.0,3.9,r)); finish(c,disc); }`,
       {
         transparent: true,
         depthWrite: false,

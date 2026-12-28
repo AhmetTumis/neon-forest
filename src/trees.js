@@ -1455,7 +1455,7 @@ export const treeMaterial = (kind) =>
 #ifdef REAL
       gA=air(vP);
 #endif
-      { Air a=air(vP); vec2 k=nigh(); float mw=dot(N,uMoon); gSh=vMs.x*k.x; vec3 sg=MOON*vec3(.17,.30,.12)*(vMs.y*uMoonK); li=around(a,N)*k.y+moonOn(mw)*gSh+sg; bk=around(a,-N)*k.y+moonOn(-mw)*gSh+sg; }
+      { Air a=air(vP); float mw=dot(N,uMoon); gSh=vMs.x*nigh().x; vec3 sg=MOON*vec3(.17,.30,.12)*(vMs.y*uMoonK); li=around(a,N)+moonOn(mw)*gSh+sg; bk=around(a,-N)+moonOn(-mw)*gSh+sg; }
       vec3 lF=L<16.?lamps(vP,N)*(1.-smoothstep(11.,16.,L)):vec3(0.), lB=lF*.7;
 #else
       night2(vP,N,li,bk); vec3 lF=lamps(vP,N), lB=lamps(vP,-N);

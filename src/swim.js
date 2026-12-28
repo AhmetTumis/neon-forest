@@ -1,6 +1,7 @@
 // Swimming. Water carries you as soon as your feet no longer reach the ground; you go where you look, or where your arms push you.
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
+import { NIGHT } from './lean.js';
 import { rng, clamp, lerp, sstep, WALK, height, seaward, shoreZ, noise2, Field } from './world.js';
 import { seaHeight } from './sea.js';
 import { PX } from './fx.js';
@@ -75,6 +76,7 @@ export class Swim {
       ch = u !== this.under;
     this.under = u;
     U.uSub.value.set(u ? Math.max(d, 0) : 0, u ? 1 : 0);
+    U.uMoonK.value = U.uMoonS.value * (u ? 1 : NIGHT.moon); // down here the moon is all there is
     return ch;
   }
 }
