@@ -881,7 +881,7 @@ export function makeGround(myc, COSMOS) {
       N=normalize(N0+vec3(m.x,0.,m.y)*(1.-.35*soak));
       vec3 nl=night(vP,N), c=alb*(nl*2.9+lamps(vP+vec3(0.,.02,0.),N)*3.)*ao;
 #ifdef REAL
-      float rg=mix(.80,.42,soak);                              // a dry pile of leaves hides its own shine; rain brings it out
+      float rg=mix(.80,.42,soak); gB=alb*ao*2.9;               // a dry pile of leaves hides its own shine; rain brings it out
 #else
       float rg=mix(.62,.50,forest*fc.g);
 #endif
@@ -890,7 +890,7 @@ export function makeGround(myc, COSMOS) {
         vec2 rw=(textureLod(uNoise,vP.xz*.9+uTime*vec2(.011,.008),1.).rg-.5)*.030; vec3 Nw=normalize(vec3(rw.x,1.,rw.y)), r=reflect(-V,Nw); r.y=max(r.y,.04);
         float seen=mix(.32,1.,smoothstep(.12,.75,textureLod(uOpen,wuv(vP.xz+r.xz/max(r.y,.12)*4.),1.2).b)), fr=.03+.97*pow(1.-max(dot(Nw,V),0.),5.); vec3 sk=textureLod(uSky,skyUV(r),1.).rgb;
 #ifdef REAL
-        c=mix(c,over(c*vec3(.20,.24,.26),glossK(vP,Nw,V,.14,.03,sh),1.),pool*.96); }
+        vec3 s0=gS; c=mix(c,over(c*vec3(.20,.24,.26),glossK(vP,Nw,V,.14,.03,sh),1.),pool*.96); gS=mix(s0,gS,pool*.96); }
 #else
         vec3 mo=glossK(vP,Nw,V,.11,.03,sh)*seen; mo=mo/(1.+dot(mo,vec3(.5)));
         c=mix(c,c*vec3(.20,.24,.26)+sk*(fr*1.7+.16)*seen+mo*.6,pool*.96); }

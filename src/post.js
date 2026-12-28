@@ -98,6 +98,7 @@ export class Post {
 #endif
         gl_Position=vec4(position.xy,0.,1.); }`,
       fragmentShader:
+        '#define FRAG\n' +
         COMMON +
         FRAG_OUT +
         /* glsl */ `varying vec2 vU; varying float vE; uniform sampler2D tHdr,tGlow;

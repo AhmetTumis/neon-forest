@@ -111,6 +111,9 @@ export function makeWater(scene) {
       float crest=smoothstep(-.02,.42,sf.x)*smoothstep(1.,6.,s)*(1.-.9*smoothstep(30.,70.,s));   // light shines through a thin crest, not through the broad backs of the open sea
       vec3 c=deep+vec3(.006,.075,.085)*crest*(.4+.6*max(dot(-V,uMoon)*.5+.5,0.));
       c=mix(c,sky*1.15,fr);
+#ifdef REAL
+      gS=sky*1.15*fr; gN=N; gF=fr;
+#endif
       // moon road
       vec2 mh=normalize(uMoon.xz), rh=normalize(R.xz+1e-5); float az=1.-dot(mh,rh), el=R.y-uMoon.y;
       float road=exp(-az*mix(90.,48.,nr)-el*el*2.6)*step(0.,dot(mh,rh));

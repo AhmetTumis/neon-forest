@@ -994,6 +994,9 @@ export const rockMaterial = () =>
     float ground=textureLod(uHgt,wuv(vP.xz),0.).r, wet=1.-smoothstep(.10,.75,vP.y-uTide), ao=t.a*(1.-.6*vC)*mix(.35,1.,smoothstep(-.05,.30,vP.y-ground)); float n=texture2D(uNoise,vP.xz*.35+vP.y*.2).r, n2=texture2D(uNoise,vP.zx*1.3+vP.y).r;
     vec3 al=mix(vec3(.045,.044,.050),vec3(.165,.155,.155),smoothstep(.2,.9,t.b))*(.65+.7*n); float moss=smoothstep(.45,.62,n+.15*n2)*smoothstep(.05,.7,N.y)*(1.-wet); vec4 s=texture2D(uSkin,vP.xz*2.4); al=mix(al,vec3(.024,.056,.026)*(.4+1.4*s.b),moss*.92); float li=smoothstep(.55,.62,n2)*(1.-moss)*(1.-wet); al=mix(al,vec3(.13,.145,.125),li*.6); al*=1.-.55*wet;
     vec3 c=over(al*(nightS(vP,M,vM,1.)*2.9+lamps(vP,M)*2.8)*ao,glossK(vP,M,V,mix(.62,.20,wet),mix(.03,.045,wet),gSh*vM),ao*(1.-moss*.7));
+#ifdef REAL
+    gB=al*ao*2.9;
+#endif
     c+=pal(.47)*wet*smoothstep(.6,.9,n2)*(1.-smoothstep(.0,.35,abs(vP.y-uTide-.08)))*.05;
     c+=vR*(.03+.08*pow(1.-max(dot(M,V),0.),2.)); finish(mistR(c,vP),1.);
   }`,

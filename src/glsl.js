@@ -87,6 +87,8 @@ float heart(vec3 p){ float x=.5+.5*cos(6.28318*(uBeat-length(p.xz-uTripO.xz)*.02
 // glows shows NEON times that, and whatever stands around it receives NEON times what the map says.
 const float NEON=2.5;
 float rouse(vec3 p){ return uDream*.125+uTrip*(.05+.375*heart(p)); }   // what a dream or a trip adds to the light of things at rest, on them and around them
+// what the patterns of a trip (reveal, below) throw on the wood around them, counted like the neon map: their middle colour, coming and going with the heartbeat
+vec3 pulse(vec3 p){ return uTrip>.004?pal(.33+.20*sin(p.x*.21+p.z*.17+uTime*.011))*(heart(p)*uTrip*uTripG*.07):vec3(0.); }
 #endif
 // the colour of the air, once you can see that it has one: wide, slow, the same for sky and mist
 vec3 aura(vec3 s, vec3 d, float L){ if(uTrip<.004) return s; float l=dot(s,vec3(.3,.45,.25)); float t=.5+.28*sin(d.x*1.3+uTime*.021)+.22*sin(d.z*1.7-uTime*.017+d.y*2.); vec3 a=mix(vec3(.10,.42,.72),vec3(.62,.24,.78),smoothstep(.15,.85,t)); a=mix(a,vec3(.86,.34,.46),smoothstep(.78,1.,t)*.7); return mix(s,l*(.30+1.75*a),uTrip*.42*(1.-.55*max(d.y,0.))); }
@@ -162,7 +164,7 @@ Air air(vec3 p){ Air a; a.g=vLg.rgb; a.gs=vLg.a; a.bn=vLb.rgb; a.op=vLb.a; a.ld=
 Air air(vec3 p){ Air a; vec2 u=wuv(p.xz); a.hh=max(p.y-textureLod(uHgt,u,0.).r,0.); vec2 op=sky4(p,a.hh); a.op=op.x;
   vec4 g4=textureLod(uGlow,u,1.)*exp(-a.hh*.42); vec3 g=g4.rgb; float live=min(g4.a/(max(g.r,max(g.g,g.b))+1e-4),1.);
 #ifdef REAL
-  a.g=g*NEON*mix(1.+rouse(p)/.30,1.,live);
+  a.g=(g*mix(1.+rouse(p)/.30,1.,live)+pulse(p)*exp(-a.hh*.15))*NEON;
   vec2 gd=textureLod(uGlowD,u,0.).rg; a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,max(.30-.38*a.hh,-.9),gd.y)+1e-4);   // caps stand knee-high: what is taller is lit from below
 #else
   g=mix(vec3(dot(g,vec3(.30,.45,.25)))*vec3(.92,1.,1.08),g,mix(.45,.92,live)); a.g=g*mix(.46,1.10,live)/(1.+dot(g,vec3(mix(1.3,.55,live))));   // things at rest barely tint their surroundings; what has just been lit truly lights them
@@ -188,6 +190,8 @@ vec3 around(Air a,vec3 n){
 vec3 moonOn(float mw){ float mo=max(mw,0.); mo=mix(mo,pow(max(mw*.74+.26,0.),1.6),.45); return MOON*mix(vec3(.80,.96,1.22),vec3(1.03,1.,.95),clamp(mo*1.5,0.,1.))*uMoonK*mo*2.15; }
 #ifdef REAL
 Air gA;                                // the air at the last point asked about, for the highlights that follow
+vec3 gS=vec3(0.), gB=vec3(.04);        // what a surface mirrors, all highlights together, and what it sends back of the light that gets in: for acid() and reveal()
+vec3 gN=vec3(0.);                      // the way the surface itself faces, without its bumps; mat() fills it in
 #endif
 // all the light that reaches a surface
 vec3 nightS(vec3 p, vec3 n, float ms, float ao){ Air a=air(p);
@@ -230,6 +234,15 @@ vec3 share(vec3 back,vec3 thru){ return .9/max(back+thru,.9); }
 float puddle(vec2 x, vec4 H, float up){ if(H.b<9.) return 0.; vec4 a=textureLod(uNoise,x*.067+.13,1.), b=textureLod(uNoise,x*.31,1.); return smoothstep(.60,.66,a.r*.74+H.a*.24+(b.r-.5)*.16)*smoothstep(.985,.996,up)*smoothstep(9.,14.,H.b)*(1.-smoothstep(.02,.12,H.g)); }
 // roundness: which side of a small thing faces the light, wherever that light comes from
 float form(vec3 p, vec3 n, vec3 v){ vec2 gd=textureLod(uGlowD,wuv(p.xz),0.).rg; vec3 k=normalize(uMoon*uMoonK*1.1+vec3(gd.x,.25,gd.y)*1.1); float w=max(dot(n,k)*.5+.5,0.); return (.16+1.25*w*w)*mix(.50,1.,smoothstep(0.,.75,max(dot(n,v),0.))); }
+#ifdef FRAG
+// the endless surface (fractal.js) at the size the eye can just resolve: x, y its slope in the plane it lies in, z its height, w its rings. Asked for twice, read once
+vec4 gL; bool gLd=false, gLt, gLs;
+vec4 relief(vec3 p,float L){ if(gLd) return gL; gLd=true;
+  vec3 n=normalize(cross(dFdx(p),dFdy(p))+1e-9), an=abs(n)+(texture2D(uNoise,p.xz*2.+p.y*1.7).rgb-.5)*.35; gLt=an.y>max(an.x,an.z); gLs=an.x>an.z; vec2 q=gLt?p.xz:gLs?p.zy:p.xy;
+  float px=max(length(dFdx(p)),length(dFdy(p)))*1024., lv=-log2(max(L,.06)*.62), i=floor(lv), f=lv-i; vec4 o=vec4(0.); float w=0.;
+  for(int j=0;j<3;j++){ float l=i+float(j), s=exp2(l), g=j==0?1.-f:j==1?1.:f; mat2 r=rot(l*1.3); vec4 t=textureLod(uLace,r*q*s+l*.37,max(log2(px*s),0.)); o+=vec4((t.rg-.5)*r,t.b,t.a)*g; w+=g; }
+  return gL=o/w; }
+#endif
 // wet and waxy highlights: a rough mirror of the moon and the sky
 #ifdef REAL
 // GGX with the shadowing of Smith, both ways at once, and the Fresnel of Schlick. a: roughness squared.   Counted like all light here, in what a white wall would send back
@@ -237,7 +250,11 @@ float ggx(vec3 n,vec3 v,vec3 l,float a,float f0){
   float nl=dot(n,l); if(nl<=0.) return 0.; float nv=max(dot(n,v),1e-3), a2=a*a; vec3 h=normalize(v+l); float nh=max(dot(n,h),0.), d=nh*nh*(a2-1.)+1.;
   float vis=.5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)); return a2/(d*d)*vis*(f0+(1.-f0)*pow(1.-max(dot(h,v),0.),5.))*nl; }
 vec3 glossK(vec3 p,vec3 n,vec3 v,float rough,float f0,float sh){
-  float a=max(rough*rough,.012), nv=max(dot(n,v),0.);                             // 2. below: no mirror is brighter than the moon in it
+#ifdef FRAG
+  if(uTrip>.004){ float L=distance(p,cameraPosition), k=(1.-smoothstep(1.4,5.,L))*min(uTrip*2.,1.)*smoothstep(.15,.30,rough);      // on a trip the endless relief is there for the highlights too; water stays water
+    if(k>.01){ vec2 s=relief(p,L).xy*k*1.3; n=normalize(n+(gLt?vec3(s.x,0.,s.y):gLs?vec3(0.,s.y,s.x):vec3(s,0.))); } }
+#endif
+  float a=max(rough*rough,.012), nv=max(dot(n,v),0.);                     // 2. below: no mirror is brighter than the moon in it
 #ifdef FRAG
   { vec3 x=dFdx(n), y=dFdy(n); a=sqrt(a*a+min((dot(x,x)+dot(y,y))*.5,.18)); }     // a bump finer than a pixel is roughness, not glitter
 #endif
@@ -269,7 +286,7 @@ vec3 glossK(vec3 p,vec3 n,vec3 v,float rough,float f0,float sh){
 // lay a highlight over a surface. In REAL what is mirrored never gets in: the matter below receives that much less
 vec3 over(vec3 c,vec3 s,float k){
 #ifdef REAL
-  c*=1.-min(gF*k,1.);
+  c*=1.-min(gF*k,1.); gS=gS*(1.-min(gF*k,1.))+s*k;
 #endif
   return c+s*k; }
 vec3 gloss(vec3 p,vec3 n,vec3 v,float rough,float f0){
@@ -296,7 +313,9 @@ vec3 mist(vec3 c, vec3 wp){
   c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),f.g*.42);                                // colour fades with distance before shape does
   { float op=mix(1.,textureLod(uOpen,wuv(mp.xz),3.).g,step(max(abs(mp.x),abs(mp.z)),238.)*exp(-max(mp.y-4.,0.)*.25)); s*=.50+.72*op; }   // air under closed crowns has little to glow with
   float mr=max(dot(r,uMoon),0.); vec3 veil=MOON*uMoonK*(pow(mr,9.)*.012+pow(mr,2.)*.012+.0060)*(1.-exp(-L*.03));          // air between you and the moonlit side
-#ifndef REAL
+#ifdef REAL
+  g+=(pulse(cameraPosition+d*.45)+pulse(wp))*NEON;                                  // a beat that passes lights the air it passes through
+#else
   g=mix(vec3(dot(g,vec3(.33)))*vec3(.85,1.,1.2),g,.45);
 #endif
   return c*(1.-f)+(s*.95+veil)*f+g*inMap*(f*(.115-.045*uMist)*exp(-max(wp.y,0.)*.16));
@@ -339,24 +358,46 @@ vec3 reveal(vec3 c, vec3 p){
   float wd=.0055+.0035*heart(p), ln=1.-smoothstep(wd,wd+px*1.6,d); ln*=min(1.,wd*2.6/px+.12); float hz=exp(-d*22.);
   float h=heart(p), l=dot(c,vec3(.3,.5,.2)); vec3 col=pal(.27+.20*sin(p.x*.21+p.z*.17+uTime*.011+w.b*9.)+tr*.06+length(g)*.06);
   float k=up*far*smoothstep(.5,.72,ax)*uTripG*smoothstep(.04,.4,uTrip);
+#ifdef REAL
+  // the lines are lamps, on the scale of everything that glows; what lies beside them is lit by them, as strongly as its own colour allows, and less the further off
+  col*=(.05+.24*h)*k*(1.+.9*uAud.x)*NEON*3.3; float hot=1.-smoothstep(0.,wd*.7+px,d); return c+col*(ln*.16+hot*hot*min(1.,wd*2.6/px+.12)*.9+gB*(wd*5./(d+wd*5.)*(1.-smoothstep(.10,.45,d))));
+#endif
   c*=1.-.35*k*(1.-hz); return c+col*(ln*(.05+.24*h)+hz*(.012+.050*h))*k*(1.+.9*uAud.x)*(.55+min(l*5.,.6)); }
+#ifdef REAL
+// ?real=1, on a trip: the marbling is a film on the surface, thinner than light is long. Its colour turns with the angle you see it at, and it is the mirrored light it colours most:
+// that is taken out first (peel) and laid back in the film's colours (sheen), never more of it than arrived
+float peel(inout vec3 c,vec3 p,out vec3 s){ float f=min(uTrip*2.,1.), v=dot(gN,gN)>0.?abs(dot(gN,normalize(cameraPosition-p))):1.; s=min(gS,c)*f; c-=s; return f*2.6*(sqrt(1.-(1.-v*v)*.44)-1.); }
+vec3 sheen(vec3 s,vec3 p,float turn,float band,float k){ if(k*dot(s,s)<1e-9) return s; float f=max(gF,.02), t=textureLod(uNoise,(p.xz+p.y*vec2(.62,-.79))*.11+uTime*vec2(.0012,-.0009),4.).r;   // it runs thick and thin slowly, in wide bands
+  return s*mix(vec3(1.),min((pal(t*4.5+uTime*.004+turn)*1.7+.36)*(1.+2.*band),max(f,.4)/f),min(k*3.,1.)); }
+#endif
 // Pattern surfacing in real matter: slow marbled contours that bend the colour already there. It adds no light where there is none.
 #ifdef LITE
 vec3 acid(vec3 c, vec3 p){ // the same marbling from one reading instead of four
   float L=distance(p,cameraPosition), k=uAcid*.55*(1.-smoothstep(5.,16.,L)); if(k<.02) return c; float l=dot(c,vec3(.3,.5,.2)); k*=1.-.45*smoothstep(.03,.16,l);
   vec4 b=texture2D(uNoise,(p.xz+p.y*vec2(.62,-.79))*.27+uTime*vec2(.0012,-.0009)); float ph=(b.r*.65+b.b*.35)*26.-uTime*.20, band=.5+.5*sin(ph); k*=1.-smoothstep(1.2,3.,fwidth(ph));
+#ifdef REAL
+  { vec3 s; float turn=peel(c,p,s); l=dot(c,vec3(.3,.5,.2)); vec3 ir=pal(b.r*2.2+.30+uTime*.004+L*.015+turn); c=mix(c,l*(ir*2.3+.12),k*(.05+.26*band*band)*(1.-turn)); return c*(1.+k*(.16*band-.10))+sheen(s,p,turn,band,k); }
+#endif
   vec3 ir=pal(b.r*2.2+.30+uTime*.004+L*.015); c=mix(c,l*(ir*2.3+.12),k*(.05+.26*band*band)); return c*(1.+k*(.16*band-.10)); }
 #else
 vec3 acid(vec3 c, vec3 p){
   float L=distance(p,cameraPosition), k=uAcid*.55*(1.-smoothstep(6.,30.,L)); if(k<.01) return c; k*=1.-.45*smoothstep(.03,.16,dot(c,vec3(.3,.5,.2)));   // bright things need no help
+#ifdef REAL
+  vec3 s; float turn=peel(c,p,s);
+#endif
   vec3 fa=abs(normalize(cross(dFdx(p),dFdy(p))+1e-9)); float flatn=1.-smoothstep(.55,.95,fa.y);       // broad and faint underfoot, finer on trunks and caps
   fa=pow(fa,vec3(3.)); fa/=fa.x+fa.y+fa.z; vec2 q=p.xz+p.y*vec2(.62,-.79); k*=mix(.55,1.,flatn);
   vec4 a=texture2D(uNoise,q*.15+uTime*vec2(.0014,-.0010)), b=vec4(0.); { vec2 wq=(a.rg-.5)*2.4-uTime*.0036; if(fa.y>.08) b+=fa.y*texture2D(uNoise,(p.xz+wq)*.33); if(fa.x>.08) b+=fa.x*texture2D(uNoise,(p.zy+wq)*.33); if(fa.z>.08) b+=fa.z*texture2D(uNoise,(p.xy+wq)*.33); }
   float h=b.r*.65+a.b*.35, ph=h*mix(24.,38.,flatn)-uTime*.20, aa=1.-smoothstep(1.2,3.,fwidth(ph)), l=dot(c,vec3(.3,.5,.2));
   float band=.5+.5*sin(ph), fine=.5+.5*sin(ph*3.+b.g*8.)*flatn*(1.-smoothstep(.5,1.2,fwidth(ph)));
   float an=(band-.5)*.9*k*aa*smoothstep(.004,.04,l), cs=cos(an), sn=sin(an); vec3 g=vec3(.57735); c=max(c*cs+cross(g,c)*sn+g*dot(g,c)*(1.-cs),0.);
+#ifdef REAL
+  vec3 ir=pal(h*2.2+.30+uTime*.004+L*.015+turn); c=mix(c,l*(ir*2.3+.12),k*aa*(.05+.24*band*band)*(1.-turn));
+  return c*(1.+k*aa*(.30*band*fine-.10))+sheen(s,p,turn,band,k*aa);
+#else
   vec3 ir=pal(h*2.2+.30+uTime*.004+L*.015); c=mix(c,l*(ir*2.3+.12),k*aa*(.05+.24*band*band));
   return c*(1.+k*aa*(.30*band*fine-.10));
+#endif
 }
 #endif
 // Detail without end: three sizes of the same grown pattern, one fading out as you approach while a finer one fades in
@@ -368,11 +409,8 @@ vec3 lace(vec3 c, vec3 p){
   float k=1.-smoothstep(1.4,5.,L);
 #endif
   if(k<.01) return c;
-  vec3 n=normalize(cross(dFdx(p),dFdy(p))+1e-9), an=abs(n)+(texture2D(uNoise,p.xz*2.+p.y*1.7).rgb-.5)*.35;
-  bool top=an.y>max(an.x,an.z), side=an.x>an.z; vec2 q=top?p.xz:side?p.zy:p.xy, m=top?uMoon.xz:side?uMoon.zy:uMoon.xy;
-  float px=max(length(dFdx(p)),length(dFdy(p)))*1024., lv=-log2(max(L,.06)*.62), i=floor(lv), f=lv-i; vec3 o=vec3(0.); float w=0.;
-  for(int j=0;j<3;j++){ float l=i+float(j), s=exp2(l), g=j==0?1.-f:j==1?1.:f; mat2 r=rot(l*1.3); vec4 t=textureLod(uLace,r*q*s+l*.37,max(log2(px*s),0.)); o+=vec3(dot((t.rg-.5)*r,m),t.b,t.a)*g*vec3(1.,1.,1.); w+=g; }
-  o/=w; float up=top?.55:1.; k*=up; float groove=1.-smoothstep(.25,.62,o.y);
+  vec4 t=relief(p,L); bool top=gLt, side=gLs; vec2 q=top?p.xz:side?p.zy:p.xy, m=top?uMoon.xz:side?uMoon.zy:uMoon.xy;
+  vec3 o=vec3(dot(t.xy,m),t.zw); float up=top?.55:1.; k*=up; float groove=1.-smoothstep(.25,.62,o.y);
   c*=clamp(1.+o.x*2.3*k,.5,1.7)*mix(1.,.55+.80*o.y,k*.85);
   float l0=dot(c,vec3(.3,.5,.2)); vec3 ir=pal(o.z*.9+q.x*.13+q.y*.09+.35+uTime*.006);
   c=mix(c,l0*(ir*2.2+.15),k*uAcid*.12*groove);
@@ -463,7 +501,9 @@ export function mat(vs, fs, opts = {}, extra = {}, defs = {}) {
           .replace(/\bmist\(/g, 'mistA(')
           .replace(
             /void\s+main\s*\(\s*\)\s*\{/,
-            '$&\n#if defined(FLAT) || (defined(PLAIN) && !defined(LEAFY))\n  gl_FragColor=vec4(.010,.018,.022,1.); return;\n#endif\n',
+            '$&\n' +
+              (/\bvN\b/.test(fs) ? '#ifdef REAL\n  gN=normalize(vN);\n#endif\n' : '') +
+              '#if defined(FLAT) || (defined(PLAIN) && !defined(LEAFY))\n  gl_FragColor=vec4(.010,.018,.022,1.); return;\n#endif\n',
           ),
       ...opts,
       defines: { ...own, ...DEF },

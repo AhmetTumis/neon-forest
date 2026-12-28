@@ -1514,6 +1514,9 @@ export const treeMaterial = (kind) =>
       float nv=max(dot(M,V),0.);
       ps*=1.-.96*vIn;
       c=alb*(nightS(vP,M,ps,1.)*3.+lamps(vP,M)*3.2)*ao;
+#ifdef REAL
+      gB=alb*ao*3.;
+#endif
       c=over(c,glossK(vP,M,V,mix(.55,.85,moss),.035,gSh*ps),ao*(.55-.35*moss));
       // sap light: deep in the furrows, and only close to you
       float fur=(1.-smoothstep(.10,.27,hg))*(.35+.65*fi.b)*thick*(1.-moss); float hue=vI.x+.05*sin(vA.x*.5+vI.y*10.);

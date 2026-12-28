@@ -221,7 +221,13 @@ export function makeSky(scene, renderer) {
 #ifndef LITE
  if(in_>0.){ vec3 lo=milky(d,3.); fine=(milky(d,0.)-lo)*in_; }
 #endif
- vec3 c=aura(max(s.rgb+fine*(.135+.08*uDream+.10*uTrip)*s.a,0.),d,40.); if(uTrip>.02) c+=bloom(d)*s.a; finish(c,1.); }`,
+ vec3 c=aura(max(s.rgb+fine*(.135+.08*uDream+.10*uTrip)*s.a,0.),d,40.);
+#ifdef REAL
+ if(uTrip>.02) c+=bloom(d)*s.a*NEON;                            // the scale of everything that glows, see glsl.js
+#else
+ if(uTrip>.02) c+=bloom(d)*s.a;
+#endif
+ finish(c,1.); }`,
       { side: THREE.BackSide, depthWrite: false },
       { uMW: { value: galaxy }, uGal: gal },
     ),

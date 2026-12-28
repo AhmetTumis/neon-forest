@@ -64,7 +64,7 @@ export function makeWater(scene) {
       vec3 nl=night(vP,N); float sh=gSh; vec3 sk=textureLod(uSky,skyUV(r),1.).rgb;
       vec3 c=mix(vec3(.022,.024,.022),vec3(.004,.010,.013),deep)*nl*1.5+lamps(vP,N)*.02;
 #ifdef REAL
-      vec3 mo=glossK(vP,N,V,mix(.14,.20,rif),.03,sh);
+      vec3 mo=glossK(vP,N,V,mix(.14,.20,rif),.03,sh); gS=mo; gN=N;
 #else
       c+=textureLod(uGlow,wuv(vP.xz),1.5).rgb*.05*(.3+fr); vec3 mo=glossK(vP,N,V,mix(.10,.17,rif),.03,sh)*seen;
 #endif
