@@ -877,20 +877,33 @@ export function makeGround(myc, COSMOS) {
       vec2 sw=swash(vP.x,uTime); float lvl=sw.x+uTide; float wet=(1.-forest)*(1.-smoothstep(.14,.42,vP.y-uTide));
       vec3 sand=mix(vec3(.150,.132,.140),vec3(.040,.040,.050),wet)*(.6+.55*sd.b)*(.75+.5*sd2.b); vec2 sm=((sd.rg-.5)*(.35+1.3*smoothstep(.35,.65,n1.r))*(1.-wet*.75)+(sd2.rg-.5)*.6*(1.-far));
       vec3 alb=mix(sand,falb,forest); vec2 m=mix(sm*vec2(1.,-1.)*.36,fm*.78,forest)*mix(1.25,.55,far); float ao=mix(mix(1.,sd.a,.6),fao,forest);
-      float pu=puddle(vP.xz,hg,N0.y), pool=smoothstep(.35,.62,pu-(fl.b-.42)*.55*(1.-far)), soak=smoothstep(0.,.35,pu); alb*=1.-.45*soak*(1.-pool*.3);
+      float pu=puddle(vP.xz,hg,N0.y), pool=smoothstep(.35,.62,pu-(fl.b-.42)*.55*(1.-far)), soak=smoothstep(0.,.35,pu); alb*=1.-.45*soak*(1.-pool*.3); alb=fair(alb,2.9);
       N=normalize(N0+vec3(m.x,0.,m.y)*(1.-.35*soak));
       vec3 nl=night(vP,N), c=alb*(nl*2.9+lamps(vP+vec3(0.,.02,0.),N)*3.)*ao;
-      float sh=gSh; c+=glossK(vP,N,V,mix(.62,.50,forest*fc.g),.03,sh)*ao*(1.-wet)*mix(.35,.55,forest)*(1.+.8*soak);     // damp leaves catch the moon
+#ifdef REAL
+      float rg=mix(.80,.42,soak);                              // a dry pile of leaves hides its own shine; rain brings it out
+#else
+      float rg=mix(.62,.50,forest*fc.g);
+#endif
+      float sh=gSh; c=over(c,glossK(vP,N,V,rg,.03,sh),ao*(1.-wet)*mix(.35,.55,forest)*(1.+.8*soak));     // damp leaves catch the moon
       if(pool>.01){ // still water: the bottom seen darkly, and over it the sky, wherever the trees leave any
         vec2 rw=(textureLod(uNoise,vP.xz*.9+uTime*vec2(.011,.008),1.).rg-.5)*.030; vec3 Nw=normalize(vec3(rw.x,1.,rw.y)), r=reflect(-V,Nw); r.y=max(r.y,.04);
         float seen=mix(.32,1.,smoothstep(.12,.75,textureLod(uOpen,wuv(vP.xz+r.xz/max(r.y,.12)*4.),1.2).b)), fr=.03+.97*pow(1.-max(dot(Nw,V),0.),5.); vec3 sk=textureLod(uSky,skyUV(r),1.).rgb;
+#ifdef REAL
+        c=mix(c,over(c*vec3(.20,.24,.26),glossK(vP,Nw,V,.14,.03,sh),1.),pool*.96); }
+#else
         vec3 mo=glossK(vP,Nw,V,.11,.03,sh)*seen; mo=mo/(1.+dot(mo,vec3(.5)));
         c=mix(c,c*vec3(.20,.24,.26)+sk*(fr*1.7+.16)*seen+mo*.6,pool*.96); }
+#endif
 
       // the mirror a wave leaves behind
       if(wet>.01&&uSub.y<.5){ // just after a wave the sand is a mirror; it drains from the crests of the ripples first
         float film=smoothstep(.13,-.01,vP.y-lvl-.02*(1.-sd.b))*(1.-.45*smoothstep(.55,1.,sw.y)), still=mix(.78,.965,film); vec3 Nw=normalize(mix(N,vec3(0.,1.,0.),still)); c*=1.-.30*film*wet;
+#ifdef REAL
+        Nw=normalize(mix(N,vec3(0.,1.,0.),still-.22)); c=over(c,glossK(vP,Nw,V,mix(.36,.12,film*smoothstep(.62,.38,sd.b)),.03,sh),wet*mix(.42,1.,film)); }
+#else
         vec3 gl=glossK(vP,Nw,V,mix(.30,.13,film),.03,sh)*wet*mix(.42,1.15,film); c+=gl/(1.+dot(gl,vec3(.8))); }
+#endif
       float line=vP.y-lvl, strand=exp(-abs(line)*34.)*(1.-forest)*smoothstep(.25,.6,sw.y)*(1.-sw.y); float wsh=(1.-forest)*smoothstep(-.03,.02,line)*(1.-smoothstep(.10,.34,vP.y-uTide)); if(wsh>.01&&L<60.) c+=sparkle(vP.xz,normalize(V.xz+1e-4),abs(V.y),L,.0012,strand*1.5)*wsh*(.35+.65*(1.-sw.y));
       // mycelium: pale threads through the litter; they carry a little light, and more where you stand
       float hue=.36+.2*sin(vP.x*.07+vP.z*.05); vec3 rp=rip(vP); c+=rp*alb*ao*2.2; float me=exp(-dot(vP.xz-uHead.xz,vP.xz-uHead.xz)*.10);

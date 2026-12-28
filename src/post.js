@@ -9,7 +9,8 @@ const q = new URLSearchParams(location.search),
   LUM = 64, // the small picture the exposure is read from
   KEY = -5.5, // what counts as an ordinary night: the average log2 of the light in the wood
   FOLLOW = 0.5, // how much of a difference is evened out: a dark place must stay a darker place
-  MOST = 1.5; // stops, either way
+  MOST = 1.5, // stops, when it gets brighter
+  OPEN = 0.35; // and when it gets darker: the deep wood is lit by what glows there, and stays dark in between
 const VS = 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.,1.); }',
   target = (w, h, o) =>
     new THREE.WebGLRenderTarget(w, h, {
@@ -47,7 +48,7 @@ const DOWN = /* glsl */ `uniform sampler2D t; uniform vec2 uPx;
   void main(){ float s=0.; for(int y=0;y<4;y++) for(int x=0;x<4;x++) s+=log2(max(dot(textureLod(t,vU+(vec2(x,y)-1.5)/${4 * LUM}.,0.).rgb,vec3(.2126,.7152,.0722))/(uEye*uLight),1e-4)); gl_FragColor=vec4(s/16.); }`,
   // quick to close when it gets brighter, slow to open in the dark: nine tenths and more of the way in 1.5 s and in 6 s.   Something you ate never makes it close
   ADAPT = /* glsl */ `uniform sampler2D t,tWas; uniform float uDt,uTrip;
-  void main(){ float was=texelFetch(tWas,ivec2(0),0).r, to=clamp((${KEY.toFixed(2)}-textureLod(t,vec2(.5),${Math.log2(LUM)}.).r)*${FOLLOW.toFixed(2)},-${MOST},${MOST}); to=max(to,to*(1.-uTrip));
+  void main(){ float was=texelFetch(tWas,ivec2(0),0).r, to=clamp((${KEY.toFixed(2)}-textureLod(t,vec2(.5),${Math.log2(LUM)}.).r)*${FOLLOW.toFixed(2)},-${MOST},${OPEN}); to=max(to,to*(1.-uTrip));
     gl_FragColor=vec4(uDt<0.?to:mix(was,to,1.-exp(-uDt*3./(to<was?1.5:6.)))); }`;
 
 export class Post {

@@ -82,6 +82,12 @@ vec3 pal(float h){ vec3 c=.5+.5*cos(6.28318*(h+vec3(0.,.33,.67))); return c*c; }
 
 // one slow heartbeat for the whole wood, spreading at a walking pace from where you ate
 float heart(vec3 p){ float x=.5+.5*cos(6.28318*(uBeat-length(p.xz-uTripO.xz)*.020)); return x*x*x; }
+#ifdef REAL
+// One scale for everything that glows. The neon map counts in the light of a gill (see tools/bake.py): .30 of it at rest, 1.15 when touched. A surface that
+// glows shows NEON times that, and whatever stands around it receives NEON times what the map says.
+const float NEON=2.5;
+float rouse(vec3 p){ return uDream*.125+uTrip*(.05+.375*heart(p)); }   // what a dream or a trip adds to the light of things at rest, on them and around them
+#endif
 // the colour of the air, once you can see that it has one: wide, slow, the same for sky and mist
 vec3 aura(vec3 s, vec3 d, float L){ if(uTrip<.004) return s; float l=dot(s,vec3(.3,.45,.25)); float t=.5+.28*sin(d.x*1.3+uTime*.021)+.22*sin(d.z*1.7-uTime*.017+d.y*2.); vec3 a=mix(vec3(.10,.42,.72),vec3(.62,.24,.78),smoothstep(.15,.85,t)); a=mix(a,vec3(.86,.34,.46),smoothstep(.78,1.,t)*.7); return mix(s,l*(.30+1.75*a),uTrip*.42*(1.-.55*max(d.y,0.))); }
 
@@ -110,7 +116,12 @@ vec3 lamps(vec3 p, vec3 n){
   vec3 o=vec3(0.);
   for(int i=0;i<4;i++){
     vec3 v=uLit[i].xyz-p; float d2=dot(v,v);
+#ifdef REAL
+    // true to the distance: 1/w is how strong it is a metre away. The lamp itself is .15 m wide, so nothing ever stands nearer than that, and past 8 m it has gone
+    float cut=max(1.-d2*d2/4096.,0.); o+=uLitC[i]*(max(dot(n,v),0.)*inversesqrt(d2+1e-4)*cut*cut/((d2+.0225)*max(uLit[i].w,.01)));
+#else
     o+=uLitC[i]*(max(dot(n,v)*inversesqrt(d2+1e-4)*.65+.35,0.)/(1.+d2*uLit[i].w));
+#endif
   }
   return o;
 }
@@ -137,21 +148,36 @@ float moonlit(vec3 p){ return moonH(p,vec3(0.),max(p.y-textureLod(uHgt,wuv(p.xz)
 vec2 sky4(vec3 p,float h){ vec2 u=wuv(p.xz); vec4 o=textureLod(uOpen,u,0.); float v=h<2.2?mix(o.r,o.g,sat((h-.1)/2.1)):h<5.?mix(o.g,o.b,(h-2.2)/2.8):h<10.?mix(o.b,o.a,(h-5.)*.2):mix(o.a,1.,sat((h-10.)*.2)); float m=smoothstep(230.,240.,max(abs(p.x),abs(p.z))); return mix(vec2(v,o.g),vec2(.62),m); }
 const float BNC=2.6;
 const vec3 MOON=vec3(.84,.94,1.10);
+float gF=0.;                           // how much the last highlight sent back at the surface, before anything could get in
 float gSh=0.;                          // how much moon reached the last point asked about: spares gloss() from asking again
 // everything but the moon itself: open sky, neon arriving from where it really is, and moonlight at second hand
 struct Air { vec3 g, bn, up, ld; float gs, op, hh; };
 #if defined(CARRY) && defined(FRAG)
-Air air(vec3 p){ Air a; a.g=vLg.rgb; a.gs=vLg.a; a.bn=vLb.rgb; a.op=vLb.a; a.ld=vec3(vLd.x,sqrt(max(1.-dot(vLd.xy,vLd.xy),0.)),vLd.y); a.up=vec3(.115,.085,.060)*vLd.w; a.hh=vLd.z; return a; }
+Air air(vec3 p){ Air a; a.g=vLg.rgb; a.gs=vLg.a; a.bn=vLb.rgb; a.op=vLb.a; a.ld=vec3(vLd.x,sqrt(max(1.-dot(vLd.xy,vLd.xy),0.)),vLd.y); a.up=vec3(.115,.085,.060)*vLd.w; a.hh=vLd.z;
+#ifdef REAL
+  if(a.hh>.79) a.ld.y=-a.ld.y;
+#endif
+  return a; }
 #else
 Air air(vec3 p){ Air a; vec2 u=wuv(p.xz); a.hh=max(p.y-textureLod(uHgt,u,0.).r,0.); vec2 op=sky4(p,a.hh); a.op=op.x;
-  vec4 g4=textureLod(uGlow,u,1.)*exp(-a.hh*.42); vec3 g=g4.rgb; float live=min(g4.a/(max(g.r,max(g.g,g.b))+1e-4),1.); g=mix(vec3(dot(g,vec3(.30,.45,.25)))*vec3(.92,1.,1.08),g,mix(.45,.92,live)); a.g=g*mix(.46,1.10,live)/(1.+dot(g,vec3(mix(1.3,.55,live))));   // things at rest barely tint their surroundings; what has just been lit truly lights them
+  vec4 g4=textureLod(uGlow,u,1.)*exp(-a.hh*.42); vec3 g=g4.rgb; float live=min(g4.a/(max(g.r,max(g.g,g.b))+1e-4),1.);
+#ifdef REAL
+  a.g=g*NEON*mix(1.+rouse(p)/.30,1.,live);
+  vec2 gd=textureLod(uGlowD,u,0.).rg; a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,max(.30-.38*a.hh,-.9),gd.y)+1e-4);   // caps stand knee-high: what is taller is lit from below
+#else
+  g=mix(vec3(dot(g,vec3(.30,.45,.25)))*vec3(.92,1.,1.08),g,mix(.45,.92,live)); a.g=g*mix(.46,1.10,live)/(1.+dot(g,vec3(mix(1.3,.55,live))));   // things at rest barely tint their surroundings; what has just been lit truly lights them
   vec2 gd=textureLod(uGlowD,u,0.).rg; a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,.30,gd.y)+1e-4);
+#endif
   a.bn=(uBaked>.5?textureLod(uBounce,u,.5).rgb*mix(1.,.72,sat(a.hh*.2)):vec3(.030,.034,.026)*(.12+1.1*op.y))*uMoonK;   // it carries the colour of what it touched: litter, moss, leaves
   a.up=vec3(.115,.085,.060)*(uBaked>.5?textureLod(uMoonD,u,5.).r:op.y)*uMoonK*exp(-a.hh*.10);      // and what the moonlit ground nearby sends back up, into the undersides of things
   return a; }
 #endif
 vec3 around(Air a,vec3 n){
+#ifdef REAL
+  float lam=mix(.5+.5*n.y*clamp(1.-1.27*a.hh,-1.,1.),min(max(dot(n,a.ld),0.)*3.3,1.5),a.gs);   // 1 for level ground, which is what the map was baked for
+#else
   float lam=mix(.55+.45*max(n.y,0.),.10+1.25*pow(max(dot(n,a.ld)*.5+.5,0.),2.),a.gs);
+#endif
 #if defined(CARRY) && defined(FRAG)
   vec3 sk=vLk;
 #else
@@ -160,19 +186,75 @@ vec3 around(Air a,vec3 n){
   vec3 c=(sk*vec3(.80,1.,1.22)*(1.35+.90*n.y)+vec3(.0080,.0125,.0235)*(.6+.4*n.y))*(.10+1.25*a.op);   // a clearing sees the whole sky, the deep wood only scraps of it
   return c+a.bn*(.60+.40*n.y)*BNC+a.up*(.5-.5*n.y)+a.g*lam; }
 vec3 moonOn(float mw){ float mo=max(mw,0.); mo=mix(mo,pow(max(mw*.74+.26,0.),1.6),.45); return MOON*mix(vec3(.80,.96,1.22),vec3(1.03,1.,.95),clamp(mo*1.5,0.,1.))*uMoonK*mo*2.15; }
+#ifdef REAL
+Air gA;                                // the air at the last point asked about, for the highlights that follow
+#endif
 // all the light that reaches a surface
-vec3 nightS(vec3 p, vec3 n, float ms, float ao){ Air a=air(p); vec3 c=around(a,n)*ao; float mw=dot(n,uMoon); gSh=0.; if(mw>-.35&&ms>0.){ gSh=moonH(p,n,a.hh); c+=moonOn(mw)*gSh*ms; } return c; }
+vec3 nightS(vec3 p, vec3 n, float ms, float ao){ Air a=air(p);
+#ifdef REAL
+  gA=a;
+#endif
+  vec3 c=around(a,n)*ao; float mw=dot(n,uMoon); gSh=0.; if(mw>-.35&&ms>0.){ gSh=moonH(p,n,a.hh); c+=moonOn(mw)*gSh*ms; } return c; }
 vec3 night(vec3 p, vec3 n){ return nightS(p,n,1.,1.); }
 // both faces of a leaf at once, for little more than the price of one
-void night2(vec3 p, vec3 n, out vec3 li, out vec3 bk){ Air a=air(p); float mw=dot(n,uMoon); float sc; gSh=moonC(p,a.hh,sc); vec3 sg=MOON*vec3(.17,.30,.12)*(sc*uMoonK); li=around(a,n)+moonOn(mw)*gSh+sg; bk=around(a,-n)+moonOn(-mw)*gSh+sg; }
-void nightF(vec3 p, vec3 n, float ao, out vec3 li, out vec3 bk){ Air a=air(p); float mw=dot(n,uMoon); gSh=moonH(p,n,a.hh); li=around(a,n)*ao+moonOn(mw)*gSh; bk=around(a,-n)+moonOn(-mw)*gSh; }
+void night2(vec3 p, vec3 n, out vec3 li, out vec3 bk){ Air a=air(p);
+#ifdef REAL
+  gA=a; bk=lamps(p,-n);
+#else
+  bk=vec3(0.);
+#endif
+  float mw=dot(n,uMoon); float sc; gSh=moonC(p,a.hh,sc); vec3 sg=MOON*vec3(.17,.30,.12)*(sc*uMoonK); li=around(a,n)+moonOn(mw)*gSh+sg; bk+=around(a,-n)+moonOn(-mw)*gSh+sg; }
+void nightF(vec3 p, vec3 n, float ao, out vec3 li, out vec3 bk){ Air a=air(p);
+#ifdef REAL
+  gA=a; bk=lamps(p,-n);
+#else
+  bk=vec3(0.);
+#endif
+  float mw=dot(n,uMoon); gSh=moonH(p,n,a.hh); li=around(a,n)*ao+moonOn(mw)*gSh; bk+=around(a,-n)+moonOn(-mw)*gSh; }
 // soft flesh: light goes in at one place and comes out at another, red furthest, so the shadow line is wide and warm and a thin margin glows against the moon
-vec3 wander(vec3 n, vec3 v, float thin){ float mw=dot(n,uMoon), th=max(dot(-v,uMoon),0.); vec3 r=vec3(.70,.45,.30), w=max((mw+r)/(1.+r),0.); w=max(w*w-max(mw,0.)*.8,0.); th*=th; return MOON*(uMoonK*gSh)*(w*1.5+th*th*thin*vec3(2.2,1.5,.95)); }
+vec3 wander(vec3 n, vec3 v, float thin){ float mw=dot(n,uMoon), th=max(dot(-v,uMoon),0.); vec3 r=vec3(.70,.45,.30), w=max((mw+r)/(1.+r),0.); w=max(w*w-max(mw,0.)*.8,0.); th*=th;
+#ifdef REAL
+  { float nw=dot(n,gA.ld), nt=max(dot(-v,gA.ld),0.); vec3 q=max((nw+r)/(1.+r),0.); q=max(q*q-max(nw,0.)*.8,0.);      // neon goes through flesh the way the moon does
+    return MOON*(uMoonK*gSh)*(w*1.5+th*th*thin*vec3(2.2,1.5,.95))+gA.g*gA.gs*(q*.7+nt*nt*thin*vec3(1.,.7,.44)); }
+#endif
+  return MOON*(uMoonK*gSh)*(w*1.5+th*th*thin*vec3(2.2,1.5,.95)); }
+// a believable reflectance: soot sends back .03 of the light, a white cap .6. m: what the light is multiplied with where a is used
+vec3 fair(vec3 a,float m){
+#ifdef REAL
+  float l=dot(a,vec3(.2126,.7152,.0722))*m; a*=clamp(l,.03,.6)/max(l,1e-4);
+#endif
+  return a; }
+// what a thin thing sends back and what it lets through, together, are never more than nine tenths of what arrived
+vec3 share(vec3 back,vec3 thru){ return .9/max(back+thru,.9); }
 // where rain has stayed: flat, damp hollows between the trees. x place, H height map there, up how level the land is
 float puddle(vec2 x, vec4 H, float up){ if(H.b<9.) return 0.; vec4 a=textureLod(uNoise,x*.067+.13,1.), b=textureLod(uNoise,x*.31,1.); return smoothstep(.60,.66,a.r*.74+H.a*.24+(b.r-.5)*.16)*smoothstep(.985,.996,up)*smoothstep(9.,14.,H.b)*(1.-smoothstep(.02,.12,H.g)); }
 // roundness: which side of a small thing faces the light, wherever that light comes from
 float form(vec3 p, vec3 n, vec3 v){ vec2 gd=textureLod(uGlowD,wuv(p.xz),0.).rg; vec3 k=normalize(uMoon*uMoonK*1.1+vec3(gd.x,.25,gd.y)*1.1); float w=max(dot(n,k)*.5+.5,0.); return (.16+1.25*w*w)*mix(.50,1.,smoothstep(0.,.75,max(dot(n,v),0.))); }
 // wet and waxy highlights: a rough mirror of the moon and the sky
+#ifdef REAL
+// GGX with the shadowing of Smith, both ways at once, and the Fresnel of Schlick. a: roughness squared.   Counted like all light here, in what a white wall would send back
+float ggx(vec3 n,vec3 v,vec3 l,float a,float f0){
+  float nl=dot(n,l); if(nl<=0.) return 0.; float nv=max(dot(n,v),1e-3), a2=a*a; vec3 h=normalize(v+l); float nh=max(dot(n,h),0.), d=nh*nh*(a2-1.)+1.;
+  float vis=.5/(nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2)); return a2/(d*d)*vis*(f0+(1.-f0)*pow(1.-max(dot(h,v),0.),5.))*nl; }
+vec3 glossK(vec3 p,vec3 n,vec3 v,float rough,float f0,float sh){
+  float a=max(rough*rough,.012), nv=max(dot(n,v),0.);                             // 2. below: no mirror is brighter than the moon in it
+#ifdef FRAG
+  { vec3 x=dFdx(n), y=dFdy(n); a=sqrt(a*a+min((dot(x,x)+dot(y,y))*.5,.18)); }     // a bump finer than a pixel is roughness, not glitter
+#endif
+  vec4 q=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04); float e=min(q.x*q.x,exp2(-9.28*nv))*q.x+q.y; gF=sat(f0*(q.z-1.04*e)+q.w+1.04*e);   // the whole share that is mirrored, from every side together
+  float q0=2.15*ggx(n,v,uMoon,a,f0); vec3 c=MOON*(uMoonK*sh*q0/(1.+q0*2.)), r=reflect(-v,n); float up=smoothstep(-.25,.25,r.y); r.y=abs(r.y)+.02; float seen=gF*mix(.25,1.,up)*min(.10+1.25*gA.op,1.);
+  // the neon in it: the four lights that move, each as wide as it looks from here ...
+  for(int i=0;i<4;i++){ vec3 l=uLit[i].xyz-p; float d2=dot(l,l), cut=max(1.-d2*d2/4096.,0.); if(cut>0.) c+=uLitC[i]*(cut*cut/((d2+.0225)*max(uLit[i].w,.01))*ggx(n,v,l*inversesqrt(d2+1e-4),min(a+.075*inversesqrt(d2+.0225),1.),f0)); }
+  // ... and the things that stand: a broad shine from the side where they are, and in anything smooth the lights themselves, found where the mirrored ray passes at the height of a cap
+  c+=gA.g*(gA.gs*2.*ggx(n,v,gA.ld,max(a,.22),f0));
+  { vec3 m=reflect(-v,n); float t=min(abs(.5-gA.hh)/max(abs(m.y),.06),7.);
+    c+=textureLod(uGlow,wuv(p.xz+m.xz*t),clamp(log2(1.+t*(a*2.+.05)*4.3)+.5,0.,7.)).rgb*(NEON*3.*gF*(1.+rouse(p)/.30)*exp(-max(gA.hh-1.,0.)*.42)); }
+#if defined(CARRY) && defined(FRAG)
+  if(rough>.28) return c+vLk*seen;
+#endif
+  return c+textureLod(uSky,skyUV(normalize(r)),1.+rough*6.).rgb*seen;
+}
+#else
 vec3 glossK(vec3 p,vec3 n,vec3 v,float rough,float f0,float sh){
   float a=rough*rough, nv=max(dot(n,v),0.); vec3 h=normalize(v+uMoon); float nh=max(dot(n,h),0.), nl=max(dot(n,uMoon),0.);
   float d=nh*nh*(a*a-1.)+1.; float D=a*a/(3.1416*d*d); float F=f0+(1.-f0)*pow(1.-max(dot(h,v),0.),5.);
@@ -183,7 +265,18 @@ vec3 glossK(vec3 p,vec3 n,vec3 v,float rough,float f0,float sh){
 #endif
   return c+textureLod(uSky,skyUV(normalize(r)),1.+rough*6.).rgb*fr*mix(.25,1.,up);
 }
-vec3 gloss(vec3 p,vec3 n,vec3 v,float rough,float f0){ return glossK(p,n,v,rough,f0,dot(n,uMoon)>0.?moonH(p,n,max(p.y-textureLod(uHgt,wuv(p.xz),0.).r,0.)):0.); }
+#endif
+// lay a highlight over a surface. In REAL what is mirrored never gets in: the matter below receives that much less
+vec3 over(vec3 c,vec3 s,float k){
+#ifdef REAL
+  c*=1.-min(gF*k,1.);
+#endif
+  return c+s*k; }
+vec3 gloss(vec3 p,vec3 n,vec3 v,float rough,float f0){
+#ifdef REAL
+  gA=air(p);
+#endif
+  return glossK(p,n,v,rough,f0,dot(n,uMoon)>0.?moonH(p,n,max(p.y-textureLod(uHgt,wuv(p.xz),0.).r,0.)):0.); }
 // mist: takes the sky's colour at that bearing and scatters nearby neon into the air
 #if defined(CARRY) && defined(FRAG)
 vec3 mist(vec3 c, vec3 wp){ c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),vLf.g*.42); return c*(1.-vLf)+vLs; }
@@ -203,7 +296,10 @@ vec3 mist(vec3 c, vec3 wp){
   c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),f.g*.42);                                // colour fades with distance before shape does
   { float op=mix(1.,textureLod(uOpen,wuv(mp.xz),3.).g,step(max(abs(mp.x),abs(mp.z)),238.)*exp(-max(mp.y-4.,0.)*.25)); s*=.50+.72*op; }   // air under closed crowns has little to glow with
   float mr=max(dot(r,uMoon),0.); vec3 veil=MOON*uMoonK*(pow(mr,9.)*.012+pow(mr,2.)*.012+.0060)*(1.-exp(-L*.03));          // air between you and the moonlit side
-  g=mix(vec3(dot(g,vec3(.33)))*vec3(.85,1.,1.2),g,.45); return c*(1.-f)+(s*.95+veil)*f+g*inMap*(f*(.115-.045*uMist)*exp(-max(wp.y,0.)*.16));
+#ifndef REAL
+  g=mix(vec3(dot(g,vec3(.33)))*vec3(.85,1.,1.2),g,.45);
+#endif
+  return c*(1.-f)+(s*.95+veil)*f+g*inMap*(f*(.115-.045*uMist)*exp(-max(wp.y,0.)*.16));
 }
 #endif
 #if defined(CARRY) && !defined(FRAG)

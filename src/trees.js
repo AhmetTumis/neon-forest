@@ -1388,7 +1388,11 @@ export const treeMaterial = (kind) =>
  f2=texture2D(uNoise,w.zy*1.7-w.x*.6+f1*.45-uTime*.0004).r,
 #endif
  flow=f1*.6+f2*.7-.65, hue=vI.x+flow*.34+(1.-sh)*.13+(1.-nv)*.07, ao=sh*sh*.86;
-      vec3 li, bk; night2(vP,N,li,bk); float into=max(dot(-V,uMoon),0.); vec3 al=leafC(hue,.5,b.g), lc=al*li*3.0*ao+(al*al*vec3(9.5,10.5,6.)+al*.30)*bk*2.9*b.b*(.55+.9*into*into*into)*ao+pal(hue)*b.r*.010*(.25+.75*sh)+glossK(vP,N,V,.6,.035,gSh)*.25*ao;
+      vec3 li, bk; night2(vP,N,li,bk); float into=max(dot(-V,uMoon),0.); vec3 al=leafC(hue,.5,b.g), lc=al*li*3.0*ao+(al*al*vec3(9.5,10.5,6.)+al*.30)*bk*2.9*b.b*(.55+.9*into*into*into)*ao;
+#ifdef REAL
+      lc*=share(al*3.,(al*al*vec3(9.5,10.5,6.)+al*.30)*2.9*b.b*(.55+.9*into*into*into));
+#endif
+      lc+=pal(hue)*b.r*.010*(.25+.75*sh); lc=over(lc,glossK(vP,N,V,.6,.035,gSh),.25*ao);
       vec3 c=mix(vec3(.078,.066,.056)*li*3.6*mix(.65,1.,sh),lc,lf); if(uTrip>.01) c+=pal(hue+.10+.18*heart(vP))*lf*sh*(.004+.040*heart(vP))*uTrip*uTripG; finish(mist(c+vR*.04,vP),a); return; }
     vec3 V=cameraPosition-vP; float L=length(V); V/=L;
 #ifdef PREDONE
@@ -1440,6 +1444,9 @@ export const treeMaterial = (kind) =>
       vec3 lf=leafC(hue,id,b.g); if(!top) lf=mix(lf,vec3(dot(lf,vec3(.35,.45,.2))),.30)*1.25+.004;
       vec3 li, bk;
 #if defined(LITE) && KIND==2
+#ifdef REAL
+      gA=air(vP);
+#endif
       { Air a=air(vP); float mw=dot(N,uMoon); gSh=vMs.x; vec3 sg=MOON*vec3(.17,.30,.12)*(vMs.y*uMoonK); li=around(a,N)+moonOn(mw)*gSh+sg; bk=around(a,-N)+moonOn(-mw)*gSh+sg; }
       vec3 lF=L<16.?lamps(vP,N)*(1.-smoothstep(11.,16.,L)):vec3(0.), lB=lF*.7;
 #else
@@ -1448,8 +1455,12 @@ export const treeMaterial = (kind) =>
       float into=max(dot(-V,uMoon),0.);
       // light that came through the blade: greener and purer than what bounces off it, stopped by the veins, fiercest with the moon behind
       float thr=t.b*(.55+.9*into*into*into); vec3 thru=lf*lf*vec3(9.5,10.5,6.)+lf*.30;
+#ifdef REAL
+      c=(lf*(li*2.7+lF*2.7)+thru*bk*2.9*thr)*ao*share(lf*2.7,thru*2.9*thr);      // bk has the moving lights in it already
+#else
       c=lf*(li*2.7+lF*2.)*ao+thru*(bk*2.9+lB*1.2)*thr*ao;
-      c+=glossK(vP,normalize(mix(N,N1,.25)),V,top?mix(.30,.46,id):.62,top?.045:.028,gSh)*(top?.62:.22)*ao*mix(.5,1.,vAO);
+#endif
+      c=over(c,glossK(vP,normalize(mix(N,N1,.25)),V,top?mix(.30,.46,id):.62,top?.045:.028,gSh),(top?.62:.22)*ao*mix(.5,1.,vAO));
       float tide=.5+.5*sin(uTime*.045+flow*7.+vI.y*6.);
       c+=pal(hue)*b.r*b.r*(.010+.085*near)*gH*(.25+.75*vAO)*(.35+.65*tide);
       c+=pal(hue+.15)*b2.r*(1.-.6*b.r)*(.003+.036*near*tide)*gH*(.5+.5*vAO);
@@ -1503,7 +1514,7 @@ export const treeMaterial = (kind) =>
       float nv=max(dot(M,V),0.);
       ps*=1.-.96*vIn;
       c=alb*(nightS(vP,M,ps,1.)*3.+lamps(vP,M)*3.2)*ao;
-      c+=glossK(vP,M,V,mix(.55,.85,moss),.035,gSh*ps)*ao*(.55-.35*moss);
+      c=over(c,glossK(vP,M,V,mix(.55,.85,moss),.035,gSh*ps),ao*(.55-.35*moss));
       // sap light: deep in the furrows, and only close to you
       float fur=(1.-smoothstep(.10,.27,hg))*(.35+.65*fi.b)*thick*(1.-moss); float hue=vI.x+.05*sin(vA.x*.5+vI.y*10.);
       float run=.5+.5*sin(vA.x*1.1-uTime*.35+vI.y*20.); run*=run;
