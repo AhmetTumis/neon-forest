@@ -1,0 +1,19 @@
+# This computer only: docker compose -f docker-compose.local.yml up   then open http://localhost:8080
+# Runs serve.mjs on the files in this folder: change one, reload the page. (docker-compose.yml is the one for a server.)
+name: neon-forest-local
+services:
+  web:
+    image: node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f # same as the Dockerfile
+    init: true
+    working_dir: /w
+    command: node serve.mjs
+    environment: { BIND: 0.0.0.0 } # inside the container; the line below keeps it to this computer
+    ports: ["127.0.0.1:${PORT:-8080}:8080"]
+    volumes:
+      - ./serve.mjs:/w/serve.mjs:ro
+      - ./index.html:/w/index.html:ro
+      - ./src:/w/src:ro
+      - ./vendor:/w/vendor:ro
+      - ./bake:/w/bake:ro
+      - ./.git:/w/.git:ro # only to tell which commit is running (the card and ?bench=1)
+      - ./logs:/w/logs
