@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { U, pal, mat, soften } from './glsl.js';
 import { ahead, forget, share } from './load.js';
 import { Credit } from './credit.js';
-import { headset, phone, real, sharpen, shed } from './lean.js';
+import { headset, phone, real, taa, sharpen, shed } from './lean.js';
 import { groupLights, loadBake, Glow } from './light.js';
 import {
   rng,
@@ -1180,7 +1180,7 @@ function showHud() {
   hud = new Hud(renderer, camera, () => {
     const h = U.uHead.value;
     return {
-      sharp: renderer.xr.isPresenting ? sharp0().toFixed(2) : res.toFixed(2),
+      sharp: renderer.xr.isPresenting ? sharp0().toFixed(2) : (taa ? post.scale : res).toFixed(2),
       detail: Q.toFixed(2),
       x: h.x.toFixed(0),
       z: h.z.toFixed(0),
@@ -1305,15 +1305,17 @@ let lag = 1 / 60,
   easyT = 0,
   hold = 8;
 function fluid(raw) {
-  if (asked || !started || raw > 0.25 || document.hidden) return;
+  // with TAA the picture keeps its size, and only what is drawn for it each frame grows and shrinks
+  const [now, top, low] = taa ? [post.scale, 1, 0.55] : [res, RES, RMIN];
+  if ((taa ? post.pinned : asked) || !started || raw > 0.25 || document.hidden) return;
   lag = lerp(lag, raw, 0.06);
   lagT = lag > 1 / 46 ? lagT + raw : 0;
   easyT = lag < 1 / 57 ? easyT + raw : 0;
-  let to = res;
+  let to = now;
   if (lagT > 0.8) {
     lagT = 0;
     hold = Math.min(hold * 1.6, 90);
-    if (res > RMIN + 0.01) to = Math.max(RMIN, res * 0.86);
+    if (now > low + 0.01) to = Math.max(low, now * 0.86);
     else if (Q > 0.5) Q -= 0.12;
     else if (!phone && lag > 1 / 32)
       try {
@@ -1323,9 +1325,11 @@ function fluid(raw) {
   } else if (easyT > hold) {
     easyT = 0;
     if (Q < (phone ? 0.75 : 1)) Q += 0.08;
-    else if (res < RES - 0.01) to = Math.min(RES, res * 1.1);
+    else if (now < top - 0.01) to = Math.min(top, now * 1.1);
   }
-  if (to !== res) {
+  if (to === now) return;
+  if (taa) post.scale = to;
+  else {
     res = to;
     resize();
   }

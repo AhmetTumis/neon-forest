@@ -1,7 +1,7 @@
 // Shared uniforms + GLSL. Every material in the world reads the same uniform objects,
 // so one light-pulse, one moon and one music envelope touch everything at once.
 import * as THREE from 'three';
-import { real } from './lean.js';
+import { real, taa } from './lean.js';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
 export const U = {
@@ -52,6 +52,7 @@ export const U = {
   uFloorC: { value: null },
   uLeafA: { value: null },
   uLeafB: { value: null },
+  uJog: { value: new THREE.Vector2() }, // with TAA: moves the grain of what dissolves, a little further every frame
 };
 
 export const COMMON = /* glsl */ `
@@ -68,6 +69,12 @@ uniform vec4 uLit[4]; uniform vec3 uLitC[4];
 uniform vec4 uHandP[2];
 uniform vec4 uAud;
 uniform sampler2D uNoise, uGlow, uGlowD, uHgt, uSky, uOpen, uBounce, uMoonD, uLace, uTrail;
+#ifdef TAA
+uniform vec2 uJog;
+#define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy)+uJog,vec2(.06711056,.00583715))))
+#else
+#define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))
+#endif
 
 // the colour of deep water along a line of sight: light comes down from the surface, most of it from where the moon stands
 vec3 brine(vec3 r){ float m=max(dot(r,uMoon),0.), h=.5+.5*cos(6.28318*uBeat); return (mix(vec3(.0012,.0052,.0085),vec3(.0065,.030,.038),smoothstep(-.7,.95,r.y))+vec3(.010,.042,.050)*uMoonK*(.35*m*m+pow(m,7.)))*exp(-uSub.x*.16)*mix(vec3(1.),vec3(1.5+h,.95,1.7),uTrip*.6); }
@@ -452,6 +459,9 @@ void finish(vec3 c, float a){
   // light laid over light: the film's curve comes after the sum now and flattens it. LAID gives that back, the more the brighter a thing glows; faint stars and beams need none
   { float l=dot(c,vec3(.3,.5,.2)); c*=1.+LAID*l/(l+.02); }
 #endif
+#if defined(TAA) && defined(STIR)
+  a=STIR;                              // what the wind moves says so in the alpha nobody else needs: whole numbers stand still, see post.js
+#endif
   gl_FragColor=vec4(min(c,vec3(99.)),a);
 #else
   film(c,a);
@@ -478,11 +488,26 @@ export function dress(d) {
     m.needsUpdate = true;
   }
 }
+// water is laid over what is there exactly as before; only the alpha below it is halved, which marks it as moving (see STIR in finish)
+const WAVES = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.ZeroFactor,
+  blendDstAlpha: THREE.ConstantAlphaFactor,
+  blendAlpha: 0.5,
+};
 // with ?real=1 on a screen the materials hand on plain linear light, and post.js develops it. In the headset they finish it themselves
 export function linear(on) {
   if ('HDR' in STAY === on) return;
-  for (const d of [STAY, DEF, ...MATS.map((m) => m.defines)]) on ? (d.HDR = '') : delete d.HDR;
-  for (const m of MATS) m.needsUpdate = true;
+  for (const d of [STAY, DEF, ...MATS.map((m) => m.defines)]) {
+    on ? (d.HDR = '') : delete d.HDR;
+    if (taa) on ? (d.TAA = '') : delete d.TAA;
+  }
+  for (const m of MATS) {
+    if (taa && 'WAVES' in m.own) Object.assign(m, on ? WAVES : { blending: THREE.NormalBlending });
+    m.needsUpdate = true;
+  }
 }
 export function mat(vs, fs, opts = {}, extra = {}, defs = {}) {
   const own = {
@@ -522,7 +547,7 @@ export function soften(m) {
     'varying float vFd;\n' +
     f.replace(
       /void\s+main\s*\(\s*\)\s*\{/,
-      '$&\n#ifdef PREDONE\n if(uFirst>.5)\n#endif\n if(vFd!=0.){ float g=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); if(vFd>0.?g>=vFd:g<-vFd) discard; }\n',
+      '$&\n#ifdef PREDONE\n if(uFirst>.5)\n#endif\n if(vFd!=0.){ float g=GRAIN; if(vFd>0.?g>=vFd:g<-vFd) discard; }\n',
     );
   if (m.vertexShader.indexOf('vFd=iF') < 0 || m.fragmentShader.indexOf('discard; }') < 0)
     throw new Error('soften: main not found');

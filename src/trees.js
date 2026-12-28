@@ -1378,8 +1378,12 @@ export const treeMaterial = (kind) =>
   vec3 grad(vec3 dx,vec3 dy,vec3 N,float f){ vec3 a=cross(dy,N),b=cross(N,dx); float d=dot(dx,a); return sign(d)*(dFdx(f)*a+dFdy(f)*b)/max(abs(d),1e-9); }
   void main(){
     if(CARD(vA.w>2.5)){ // the same light and the same leaf colours as the real tree, read from its photographs
-      float ig=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); float view=mod(floor(vH+.5+(ig-.5)*.35),8.); vec2 uv=vec2((vT+vA.y)/${NS}.,(view+vA.z)/8.), ux=dFdx(vec2(vA.y/${NS}.,vA.z/8.)), uy=dFdy(vec2(vA.y/${NS}.,vA.z/8.));
-      vec4 t=textureGrad(uImp,uv,ux,uy); float a=clamp((t.a-.40)*3.2+.5,0.,1.); if(a<.05) discard; vec3 b=textureGrad(uImq,uv,ux,uy).rgb/max(t.a,.05); t.rgb/=max(t.a,.05);
+      float ig=GRAIN; float view=mod(floor(vH+.5+(ig-.5)*.35),8.); vec2 uv=vec2((vT+vA.y)/${NS}.,(view+vA.z)/8.), ux=dFdx(vec2(vA.y/${NS}.,vA.z/8.)), uy=dFdy(vec2(vA.y/${NS}.,vA.z/8.));
+      vec4 t=textureGrad(uImp,uv,ux,uy); float a=clamp((t.a-.40)*3.2+.5,0.,1.); if(a<.05) discard;
+#ifdef TAA
+      if(a<GRAIN) discard; a=1.;          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
+#endif
+      vec3 b=textureGrad(uImq,uv,ux,uy).rgb/max(t.a,.05); t.rgb/=max(t.a,.05);
       vec2 n=t.rg*2.-1.; vec3 F=vec3(vN.x,0.,vN.z), N=normalize(vec3(F.z,0.,-F.x)*n.x+vec3(0.,n.y,0.)+F*sqrt(max(1.-dot(n,n),.02))), V=normalize(cameraPosition-vP);
       float lf=smoothstep(.44,.52,t.b), sh=clamp(mix(t.b*2.,t.b*2.-1.,lf),0.,1.), nv=max(dot(N,V),0.); vec3 w=vP*.055; float f1=texture2D(uNoise,w.xz+w.y*.41+uTime*.00055).r, 
 #ifdef LITE
@@ -1398,7 +1402,7 @@ export const treeMaterial = (kind) =>
 #ifdef PREDONE
     if(uFirst>.5)
 #endif
-    if(L<.7){ float cl=LEAF(vA.w>.5)?smoothstep(.25,.65,L):smoothstep(.12,.48,L); if(cl<fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; }   // what is right at your eyes parts for you
+    if(L<.7){ float cl=LEAF(vA.w>.5)?smoothstep(.25,.65,L):smoothstep(.12,.48,L); if(cl<GRAIN) discard; }   // what is right at your eyes parts for you
     vec3 N=normalize(vN), dx=dFdx(vP), dy=dFdy(vP); vec3 c; float al=1.;
     float near=1.-smoothstep(2.,16.,L);                       // presence: far things rest
     if(LEAF(vA.w>.5)){
@@ -1408,7 +1412,11 @@ export const treeMaterial = (kind) =>
       if(uFirst<.5) al=1.; else
 #endif
       { vec3 gn=normalize(cross(dx,dy)); float edge=abs(dot(gn,V)); al*=mix(mix(smoothstep(.03,.24,edge),1.,max(one,hng)),1.,smoothstep(6.,20.,L));       // a flat spray seen from its side gives way to the ones behind it
-      al=clamp((al-.45)/max(fwidth(al),.02)+.5,0.,1.); if(al<.05) discard; }
+      al=clamp((al-.45)/max(fwidth(al),.02)+.5,0.,1.); if(al<.05) discard;
+#ifdef TAA
+      if(al<GRAIN) discard; al=1.;          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
+#endif
+      }
 #ifdef PREDONE
       if(uFirst>.5){ gl_FragColor=vec4(0.,0.,0.,al); return; }
 #endif
@@ -1546,5 +1554,5 @@ export const treeMaterial = (kind) =>
   }`,
     { side: THREE.DoubleSide, alphaToCoverage: kind !== 3 },
     { uLeafA: U.uLeafA, uLeafB: U.uLeafB, uBark: U.uBark, uSkin: U.uSkin, uImp: IMP, uImq: IMQ, uDim: DIM },
-    kind === 2 ? { KIND: 2, LEAFY: '' } : { KIND: kind },
+    kind === 2 ? { KIND: 2, LEAFY: '', STIR: '.12' } : { KIND: kind },
   );

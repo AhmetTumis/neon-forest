@@ -294,6 +294,9 @@ export function makeSky(scene, renderer) {
       float glare=1.-.80*smoothstep(.93,.999,dot(d,uMoon));
       float e=f*7.5*tw*(1.+uDream*.6+min(near,1.)*1.2)*smoothstep(.0,.25,cloud)*glare*smoothstep(0.,.02,d.y); vC=tint*split*ext*e;
       gl_Position=projectionMatrix*viewMatrix*vec4(d*480.+cameraPosition,1.); gl_Position.z=gl_Position.w*.99999; if(d.y<0.||e<.004) gl_Position=vec4(0.,0.,-9.,1.);
+#ifdef TAA
+      if(dot(d,uMoon)>.99975) gl_Position=vec4(0.,0.,-9.,1.);          // drawn after the moon there, so the ones behind it must go
+#endif
       vS=2.2+1.7*pow(e*ext.g*2.,.42); vS=min(vS,15.)*uPx; gl_PointSize=max(vS*2.,4.); vS=max(vS,2.); }`,
       // The eye blurs every star the same way: a small core, and wings that fall off as the cube of the distance. A bright star looks bigger
       // only because more of its wings rise above the dark. The core is summed exactly over each pixel, so it neither crawls nor blinks as your head moves.
@@ -306,6 +309,7 @@ export function makeSky(scene, renderer) {
   ); // the core burns white, the colour lives in the wings
   stars.frustumCulled = false;
   stars.renderOrder = 8.5;
+  stars.userData.sky = true; // see post.js
   scene.add(stars);
 
   // ---------- threads between the stars: each bright one reaches for its two nearest, and light walks along them ----------
@@ -420,6 +424,7 @@ export function makeSky(scene, renderer) {
   );
   sm.frustumCulled = false;
   sm.renderOrder = 8.6;
+  sm.userData.quick = true; // see post.js
   scene.add(sm);
   let si = 0,
     next = 40;

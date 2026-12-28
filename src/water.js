@@ -76,6 +76,8 @@ export function makeWater(scene) {
       if(pool>.5&&L<40.) c+=sparkle(vP.xz,normalize(V.xz+1e-4),abs(V.y),L,.0006,0.)*.55;
       c+=rip(vP)*.10*(.3+fr); a*=mix(1.,smoothstep(.0,.035,hh),pool); finish(mistR(c,vP),a*clamp(mix(mix(.66,.94,deep),mix(.40,.88,deep),pool)+fr*.5+foam*.4,0.,1.)); }`,
       { transparent: true, depthWrite: false, side: THREE.DoubleSide },
+      {},
+      { WAVES: '' },
     ),
   );
   m.frustumCulled = false;

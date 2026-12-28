@@ -147,7 +147,7 @@ export class Fx {
     this.orbC = new THREE.InstancedBufferAttribute(new Float32Array(30), 3);
     this.orbM.geometry.setAttribute('iC', this.orbC);
     this.orbM.count = 0;
-    put(this.orbM, 4);
+    put(this.orbM, 4).userData.quick = true; // see post.js
     // hands: dark glass bones with neon marrow
     this.bone = new THREE.InstancedMesh(
       new THREE.CapsuleGeometry(1, 1, 5, 10),

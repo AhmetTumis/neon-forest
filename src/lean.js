@@ -8,6 +8,7 @@ export const phone =
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
 export const real = q.has('real') && !headset && !phone; // ?real=1 : the same forest, only light behaves as it really does. Computers only
+export const taa = real && q.get('taa') !== '0'; // and there each frame is drawn smaller and the full picture put together over time, see post.js
 export const lean = phone && !q.has('rich'),
   keep = q.has('keep'), // tools/export.cjs reads the page's own copies, so there nothing is let go
   AA = lean ? 2 : 4; // AA: samples per point while the pictures are taken at load

@@ -151,6 +151,7 @@ export function makeWater(scene) {
     }`,
       { transparent: true, depthWrite: false, side: THREE.DoubleSide },
       { uFrom: from },
+      { WAVES: '' },
     ),
   );
   m.userData.step = (h) => {

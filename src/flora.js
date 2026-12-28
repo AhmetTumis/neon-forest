@@ -842,6 +842,7 @@ export class Grass {
       fr,
       { side: THREE.DoubleSide },
       U1,
+      { STIR: '.2' },
     );
     rows.forEach((V, l) => {
       const pos = [],

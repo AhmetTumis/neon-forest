@@ -131,6 +131,8 @@ const weedMat = () =>
     vec3 al=mix(vec3(.030,.044,.018),vec3(.075,.070,.026),n)*(.45+.8*vA.x)*(1.+.35*rib); al=fair(al,1.6); float back=pow(max(dot(-V,uMoon),0.),2.);
     vec3 c=al*(night(vP,N)*1.6+lamps(vP,N)*2.)*exp(-max(uTide-vP.y,0.)*vec3(.45,.10,.12))+al*vec3(.8,1.2,.6)*back*uMoonK*.9; finish(mist (c,vP),1.); }`,
     { side: THREE.DoubleSide },
+    {},
+    { STIR: '.5' },
   );
 
 export class Below {
