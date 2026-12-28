@@ -89,5 +89,6 @@ export function makeFar(scene) {
   );
   b.frustumCulled = false;
   b.renderOrder = 14;
+  b.userData.beams = true; // see post.js
   scene.add(b);
 }

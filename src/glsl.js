@@ -1,7 +1,7 @@
 // Shared uniforms + GLSL. Every material in the world reads the same uniform objects,
 // so one light-pulse, one moon and one music envelope touch everything at once.
 import * as THREE from 'three';
-import { real, taa } from './lean.js';
+import { real, taa, shafts, contact } from './lean.js';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
 export const U = {
@@ -53,8 +53,23 @@ export const U = {
   uLeafA: { value: null },
   uLeafB: { value: null },
   uJog: { value: new THREE.Vector2() }, // with TAA: moves the grain of what dissolves, a little further every frame
+  // what stands close by, as the frame before saw it: see NEAR in post.js
+  uCon: { value: null }, // x how much moon, y how much of the light around, z how far away that was
+  uConM: { value: new THREE.Matrix4() }, // from the screen now to the screen then
+  uConS: { value: new THREE.Vector3() }, // one dot, and z: 1 when there is a frame before
 };
+// Where was this point a frame ago, and was it there at all? Of the four dots around it only those as far away as the point itself count; that is also what keeps
+// the darkness beside a trunk from hanging in the air around it. q: place on the screen and depth, z: metres. The third number: how much was found
+export const RECALL = /* glsl */ `
+uniform sampler2D uCon; uniform mat4 uConM; uniform vec3 uConS;
+vec3 recall(vec3 q,float z){
+  vec4 h=uConM*vec4(q*2.-1.,1.); vec2 u=h.xy/h.w*.5+.5; if(uConS.z<.5||h.w<=0.||u!=clamp(u,0.,1.)) return vec3(1.,1.,0.);
+  z*=h.w; vec2 x=(u/uConS.xy-.5)*.5, i=floor(x), f=x-i; ivec2 hi=textureSize(uCon,0)-1; vec3 o=vec3(0.);
+  for(int k=0;k<4;k++){ vec2 a=vec2(k&1,k>>1); vec3 s=texelFetch(uCon,clamp(ivec2(i+a),ivec2(0),hi),0).rgb; vec2 b=mix(1.-f,f,a); o+=vec3(s.xy,1.)*(b.x*b.y*max(1.-abs(s.z-z)/(.03+.03*z),0.)); }
+  return o.z>.01?vec3(o.xy/o.z,min(o.z*4.,1.)):vec3(1.,1.,0.); }
+`;
 
+export const SHAFT = 45; // how far moonbeams are followed
 export const COMMON = /* glsl */ `
 // LITE: the same light for a chip that must draw every pixel twice, 72 times a second. What changes slowly from place to place
 // (air, neon spill, mist) is worked out at the corners of each triangle and carried across; what is fine stays per pixel.
@@ -74,6 +89,15 @@ uniform vec2 uJog;
 #define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy)+uJog,vec2(.06711056,.00583715))))
 #else
 #define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))
+#endif
+
+// what stands close by: x keeps the moon away, y the light from everywhere else. See NEAR in post.js
+#if defined(CONTACT) && defined(FRAG)
+${RECALL}
+vec2 gNr=vec2(-1.);
+vec2 nigh(){ if(gNr.x<0.){ gNr=vec2(1.); float z=1./gl_FragCoord.w; if(z<30.){ vec3 r=recall(gl_FragCoord.xyz*vec3(uConS.xy,1.),z); gNr=mix(vec2(1.),r.xy,r.z); } } return gNr; }
+#else
+vec2 nigh(){ return vec2(1.); }
 #endif
 
 // the colour of deep water along a line of sight: light comes down from the surface, most of it from where the moon stands
@@ -205,7 +229,7 @@ vec3 nightS(vec3 p, vec3 n, float ms, float ao){ Air a=air(p);
 #ifdef REAL
   gA=a;
 #endif
-  vec3 c=around(a,n)*ao; float mw=dot(n,uMoon); gSh=0.; if(mw>-.35&&ms>0.){ gSh=moonH(p,n,a.hh); c+=moonOn(mw)*gSh*ms; } return c; }
+  vec2 k=nigh(); vec3 c=around(a,n)*(ao*k.y); float mw=dot(n,uMoon); gSh=0.; if(mw>-.35&&ms>0.){ gSh=moonH(p,n,a.hh)*k.x; c+=moonOn(mw)*gSh*ms; } return c; }
 vec3 night(vec3 p, vec3 n){ return nightS(p,n,1.,1.); }
 // both faces of a leaf at once, for little more than the price of one
 void night2(vec3 p, vec3 n, out vec3 li, out vec3 bk){ Air a=air(p);
@@ -214,14 +238,14 @@ void night2(vec3 p, vec3 n, out vec3 li, out vec3 bk){ Air a=air(p);
 #else
   bk=vec3(0.);
 #endif
-  float mw=dot(n,uMoon); float sc; gSh=moonC(p,a.hh,sc); vec3 sg=MOON*vec3(.17,.30,.12)*(sc*uMoonK); li=around(a,n)+moonOn(mw)*gSh+sg; bk+=around(a,-n)+moonOn(-mw)*gSh+sg; }
+  float mw=dot(n,uMoon); float sc; vec2 k=nigh(); gSh=moonC(p,a.hh,sc)*k.x; vec3 sg=MOON*vec3(.17,.30,.12)*(sc*uMoonK); li=around(a,n)*k.y+moonOn(mw)*gSh+sg; bk+=around(a,-n)*k.y+moonOn(-mw)*gSh+sg; }
 void nightF(vec3 p, vec3 n, float ao, out vec3 li, out vec3 bk){ Air a=air(p);
 #ifdef REAL
   gA=a; bk=lamps(p,-n);
 #else
   bk=vec3(0.);
 #endif
-  float mw=dot(n,uMoon); gSh=moonH(p,n,a.hh); li=around(a,n)*ao+moonOn(mw)*gSh; bk+=around(a,-n)+moonOn(-mw)*gSh; }
+  float mw=dot(n,uMoon); vec2 k=nigh(); gSh=moonH(p,n,a.hh)*k.x; li=around(a,n)*(ao*k.y)+moonOn(mw)*gSh; bk+=around(a,-n)*k.y+moonOn(-mw)*gSh; }
 // soft flesh: light goes in at one place and comes out at another, red furthest, so the shadow line is wide and warm and a thin margin glows against the moon
 vec3 wander(vec3 n, vec3 v, float thin){ float mw=dot(n,uMoon), th=max(dot(-v,uMoon),0.); vec3 r=vec3(.70,.45,.30), w=max((mw+r)/(1.+r),0.); w=max(w*w-max(mw,0.)*.8,0.); th*=th;
 #ifdef REAL
@@ -300,7 +324,7 @@ vec3 gloss(vec3 p,vec3 n,vec3 v,float rough,float f0){
 #ifdef REAL
   gA=air(p);
 #endif
-  return glossK(p,n,v,rough,f0,dot(n,uMoon)>0.?moonH(p,n,max(p.y-textureLod(uHgt,wuv(p.xz),0.).r,0.)):0.); }
+  return glossK(p,n,v,rough,f0,dot(n,uMoon)>0.?moonH(p,n,max(p.y-textureLod(uHgt,wuv(p.xz),0.).r,0.))*nigh().x:0.); }
 // mist: takes the sky's colour at that bearing and scatters nearby neon into the air
 #if defined(CARRY) && defined(FRAG)
 vec3 mist(vec3 c, vec3 wp){ c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),vLf.g*.42); return c*(1.-vLf)+vLs; }
@@ -320,6 +344,10 @@ vec3 mist(vec3 c, vec3 wp){
   c=mix(c,vec3(dot(c,vec3(.25,.45,.30)))*vec3(.80,1.,1.20),f.g*.42);                                // colour fades with distance before shape does
   { float op=mix(1.,textureLod(uOpen,wuv(mp.xz),3.).g,step(max(abs(mp.x),abs(mp.z)),238.)*exp(-max(mp.y-4.,0.)*.25)); s*=.50+.72*op; }   // air under closed crowns has little to glow with
   float mr=max(dot(r,uMoon),0.); vec3 veil=MOON*uMoonK*(pow(mr,9.)*.012+pow(mr,2.)*.012+.0060)*(1.-exp(-L*.03));          // air between you and the moonlit side
+#ifdef SHAFTS
+  // the first ${SHAFT} m of it are followed step by step in post.js: here only what lies beyond is added
+  { float q=min(L,${SHAFT}.)/L; veil*=max(1.-(1.-exp(-L*q*.03))*(1.-exp(-tau*q))/max((1.-exp(-L*.03))*(1.-exp(-tau)),1e-6),0.); }
+#endif
 #ifdef REAL
   g+=(pulse(cameraPosition+d*.45)+pulse(wp))*NEON;                                  // a beat that passes lights the air it passes through
 #else
@@ -503,6 +531,8 @@ export function linear(on) {
   for (const d of [STAY, DEF, ...MATS.map((m) => m.defines)]) {
     on ? (d.HDR = '') : delete d.HDR;
     if (taa) on ? (d.TAA = '') : delete d.TAA;
+    if (shafts) on ? (d.SHAFTS = '') : delete d.SHAFTS;
+    if (contact) on ? (d.CONTACT = '') : delete d.CONTACT;
   }
   for (const m of MATS) {
     if (taa && 'WAVES' in m.own) Object.assign(m, on ? WAVES : { blending: THREE.NormalBlending });
