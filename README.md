@@ -85,9 +85,11 @@ The forest floor has roots, twigs, cones and seedling ferns, and in flat damp ho
 
 The bake belongs to this exact forest. If trees or mushrooms are placed differently it is ignored and the page works out simpler light by itself (`?nobake` shows that). To bake again, with the server running: `node tools/export.cjs` (needs `npm i playwright`), then `Blender --background --factory-startup --python tools/bake.py -- work/world.json work <layer> <samples>` for `direct 80 4096`, `sky 192`, `sky10 160`, `moon 320`, `neonA 320`, `neonB 320` (about 25 minutes in all), then `python3 tools/pack.py work bake` (needs numpy). Then `python3 tools/small.py bake` makes the half-size maps for phones. The export also writes `out/trees.bin`, the grown trees; copy it to `bake/` for a quicker start (without it they grow at load).
 
-## Phones
+## Memory
 
-Safari closes a page that uses too much memory, so on phones `src/lean.js` loads light maps half as wide (`bake/*S.webp`), lets go of drawing buffers once the pictures are taken, and keeps no second copy of what the graphics chip holds: about 540 MB instead of 1850 MB. Computers and headsets are untouched. `?phone` shows it on a computer, `?phone&rich` shows it without the savings.
+Everywhere, `src/lean.js` lets go of drawing buffers once the pictures are taken and keeps no second copy of what the graphics chip holds. On a computer that leaves about 580 MB in the graphics chip instead of 1420 MB, with the same picture. `?keep` holds on to the page's own copies, which `tools/export.cjs` needs.
+
+Safari closes a page that uses too much memory, so phones also load light maps half as wide (`bake/*S.webp`): about 360 MB in the graphics chip. `?phone` shows it on a computer, `?phone&rich` shows it with the full maps.
 
 ## Licence
 

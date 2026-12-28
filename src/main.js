@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { U, pal, mat, soften } from './glsl.js';
 import { ahead, forget, share } from './load.js';
 import { Credit } from './credit.js';
-import { headset, phone, lean, sharpen, shed } from './lean.js';
+import { headset, phone, sharpen, shed } from './lean.js';
 import { groupLights, loadBake, Glow } from './light.js';
 import {
   rng,
@@ -1042,7 +1042,7 @@ async function grow() {
   await tick();
   groups = groupLights(lamps);
   const baked = q0.has('nobake') ? null : await loadBake(trees, groups);
-  if (lean) forget();
+  forget();
   if (!baked)
     bakeSky(trees, eco, KIND, [
       ...trees.map((t) => [t.pos.x, t.pos.z, t.tr, 0.62]),
@@ -2789,16 +2789,20 @@ function frame(now) {
       Q -= 0.12;
       slow = 0;
       fast = 0;
-      renderer.xr.setFoveation(Math.min(1, 0.55 + (1 - Q) * 0.8));
+      renderer.xr.setFoveation(fovea());
     }
     if (fast > 1500 && Q < 1) {
       Q += 0.06;
       fast = 0;
+      renderer.xr.setFoveation(fovea());
     }
   }
   stats.ms = lerp(stats.ms, raw * 1000, 0.05);
   perf.frame(raw * 1000, performance.now() - cpu0, (xr ? target : 1 / 60) * 1000, seen);
 }
+
+// how much coarser the rim of each lens is drawn: more while the headset struggles, less again once it recovers
+const fovea = () => clamp(0.55 + (1 - Q) * 0.8, 0.55, 1);
 
 // ================= doors =================
 async function enterVR() {
@@ -2806,6 +2810,7 @@ async function enterVR() {
     optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking', 'layers'],
   });
   renderer.xr.setFramebufferScaleFactor(sharp0());
+  if (!trial) renderer.xr.setFoveation(fovea());
   s.addEventListener('end', () => {
     if (!asked) keep(clamp(kept() + (strain > 200 ? -0.1 : strain < 5 && Q >= 1 ? 0.05 : 0), 0.7, 1));
   });
@@ -2912,7 +2917,7 @@ document.addEventListener('visibilitychange', () => {
     say(tr('This browser could not grow the forest:') + ' ' + e.message);
     return;
   }
-  if (lean) shed(tg.flatMap((t) => t.geos));
+  shed(tg.flatMap((t) => t.geos));
   gather(new THREE.Vector3(0, 0, 0));
   yaw = 0;
   camera.position.set(0, 1.62, 0);

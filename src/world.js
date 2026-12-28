@@ -404,8 +404,8 @@ export function bakeSky(trees, eco, KIND, giants) {
 }
 
 // ---------- neon bounce light: every emitter is splatted once into a top-down map ----------
-const GN = lean ? 1024 : 2048,
-  glow = new Float32Array(GN * GN * 3);
+const GN = lean ? 1024 : 2048;
+let glow = new Float32Array(GN * GN * 3);
 export function splat(x, z, radius, hue, power) {
   const c = pal(hue),
     R = (radius * GN) / MAP,
@@ -475,6 +475,7 @@ export function bakeGlow() {
   t2.magFilter = t2.minFilter = THREE.LinearFilter;
   t2.needsUpdate = true;
   U.uGlowD.value = once(t2);
+  glow = null; // nothing is splatted after this
 }
 
 // ---------- surf shared by water, wet sand, sound and floating things ----------

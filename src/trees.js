@@ -3,7 +3,7 @@
 //  · thickness by the pipe model: a limb is as thick as all the twigs it feeds
 //  · wood is sculpted as one implicit volume (sculpt.js), so forks, collars and roots share one skin
 //  · leaves are 3D models photographed into an atlas with their normals (bakery.js)
-import { AA, dry, lean, note } from './lean.js';
+import { AA, dry, note } from './lean.js';
 import { get, TREES, fold, unfold } from './load.js';
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
@@ -1128,8 +1128,8 @@ export function photograph(renderer, tg) {
   const ac = renderer.autoClear;
   renderer.autoClear = false;
   renderer.setClearColor(0x000000, 0);
-  if (lean) note(tg.flatMap((g) => g.geos));
-  for (const only of lean ? [0, 1] : [-1]) {
+  note(tg.flatMap((g) => g.geos));
+  for (const only of [0, 1]) {
     tg.forEach((g, i) => {
       const G = g.geos[0],
         p = G.attributes.position;
@@ -1184,8 +1184,8 @@ export function photograph(renderer, tg) {
       g.geos[4] = q;
     });
     renderer.setRenderTarget(null);
-    if (lean) dry(renderer, T[only]);
-  } // on a phone one after the other, so their brushes are never held together
+    dry(renderer, T[only]);
+  } // one after the other, so their brushes are never held together
   renderer.setRenderTarget(null);
   renderer.autoClear = ac;
   renderer.setClearColor(0x010208, 1);

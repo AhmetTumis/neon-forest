@@ -11,7 +11,7 @@ fs.mkdirSync('work', { recursive: true });
   });
   const p = await b.newPage({ viewport: { width: 300, height: 200 } });
   p.on('pageerror', (e) => console.log('ERR', e.message));
-  await p.goto('http://localhost:' + (process.env.PORT || 8080) + '/?t=0&nobake=1&log=0');
+  await p.goto('http://localhost:' + (process.env.PORT || 8080) + '/?t=0&nobake=1&log=0&keep=1');
   await p.waitForSelector('#ui.ready', { timeout: 60000 });
   const r = await p.evaluate(async () => {
     const T = await import('three');

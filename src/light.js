@@ -5,7 +5,7 @@
 //   neon   every group of glowing things by itself, with the shadows it throws, so each can be lit and put out on its own
 // Neighbouring groups are baked into different colour channels (six in all), which is how hundreds of separate lights fit into two pictures.
 import { info as about, light } from './load.js';
-import { lean, once } from './lean.js';
+import { once } from './lean.js';
 import * as THREE from 'three';
 import { U, pal } from './glsl.js';
 import { MAP, HALF, clamp, lerp, sstep, splat, glowMap, bakeGlow } from './world.js';
@@ -71,10 +71,8 @@ const pic = async (f) => {
   const x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(b, 0, 0);
   const o = { n: b.width, d: x.getImageData(0, 0, b.width, b.height).data };
-  if (lean) {
-    b.close();
-    c.width = c.height = 0;
-  }
+  b.close();
+  c.width = c.height = 0;
   return o;
 };
 const sq = (max) => {
@@ -190,7 +188,7 @@ export class Glow {
     if (!B) return;
     this.base = U.uGlow.value;
     const mk = (d) => {
-      const t = new THREE.DataTexture(new Uint8Array(lean ? d.buffer : d.buffer.slice(0)), B.n, B.n);
+      const t = new THREE.DataTexture(new Uint8Array(d.buffer), B.n, B.n);
       t.magFilter = t.minFilter = THREE.LinearFilter;
       t.needsUpdate = true;
       return once(t);
@@ -246,7 +244,7 @@ export class Glow {
     q.frustumCulled = false;
     q.renderOrder = 1;
     this.S.add(q);
-    if (lean) B.na = B.nb = null;
+    B.na = B.nb = null;
     this.draw();
     U.uGlow.value = this.rt.texture;
   }

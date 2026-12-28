@@ -1,5 +1,5 @@
-// A phone gives a page far less memory than a computer or a headset does, and Safari closes a page that asks for too much. On phones the light maps are half as wide,
-// and nothing is kept twice: what the graphics chip already holds is let go here. Everywhere else none of this happens.   ?phone tries it on a computer, ?phone&rich leaves it out
+// A phone gives a page far less memory than a computer or a headset does, and Safari closes a page that asks for too much. On phones the light maps are half as wide.
+// Everywhere, nothing is kept twice: what the graphics chip already holds is let go here.   ?phone tries it on a computer, ?phone&rich leaves it out
 const q = new URLSearchParams(location.search);
 export const headset = /OculusBrowser|Quest/i.test(navigator.userAgent);
 export const phone =
@@ -8,10 +8,10 @@ export const phone =
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
 export const lean = phone && !q.has('rich'),
+  keep = q.has('keep'), // tools/export.cjs reads the page's own copies, so there nothing is let go
   AA = lean ? 2 : 4; // AA: samples per point while the pictures are taken at load
 // a picture that is painted once: its brushes (smoothing and depth buffers) can go, the picture stays. It must not be painted again
 export function dry(renderer, rt) {
-  if (!lean) return;
   const gl = renderer.getContext(),
     p = renderer.properties.get(rt);
   for (const k of ['__webglColorRenderbuffer', '__webglDepthRenderbuffer', '__webglDepthbuffer'])
@@ -26,15 +26,15 @@ export function dry(renderer, rt) {
 }
 // a picture made by hand: once the graphics chip has it, the page's own copy goes
 export function once(t) {
-  if (lean)
-    t.onUpdate = () => {
-      const i = t.image,
-        w = i.width,
-        h = i.height;
-      i.close?.();
-      t.image = { data: null, width: w, height: h };
-      t.onUpdate = null;
-    };
+  if (keep) return t;
+  t.onUpdate = () => {
+    const i = t.image,
+      w = i.width,
+      h = i.height;
+    i.close?.();
+    t.image = { data: null, width: w, height: h };
+    t.onUpdate = null;
+  };
   return t;
 }
 // and the same for shapes nobody will measure again. note() first, when they are made; shed() when the measuring is over
@@ -45,14 +45,13 @@ const parts = (geos) =>
       .filter((a) => a && !a.isInstancedBufferAttribute && a.usage === 35044),
   ); // what never changes; where each tree stands is written anew all the time
 export function note(geos) {
-  if (lean)
-    for (const a of parts(geos))
-      a.onUpload(() => {
-        a.up = a.version;
-      });
+  for (const a of parts(geos))
+    a.onUpload(() => {
+      a.up = a.version;
+    });
 }
 export function shed(geos) {
-  if (!lean) return;
+  if (keep) return;
   for (const g of geos) g.boundingSphere || g.computeBoundingSphere();
   for (const a of parts(geos)) {
     const go = () => {
