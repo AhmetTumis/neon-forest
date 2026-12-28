@@ -1047,8 +1047,10 @@ export class Field {
     const split = material.all && material;
     this.soft = split ? !!split.wood.soft : !!material.soft;
     this.kin = kin;
-    const make = (g, mat, n, q, soft) => {
-      const m = new THREE.InstancedMesh(g, mat, n);
+    this.sets = geos.map((g, q) => {
+      if (kin && kin.length && q === geos.length - 1) return kin[0].sets[q];
+      const n = Array.isArray(cap) ? cap[q] : cap,
+        m = new THREE.InstancedMesh(g, split ? byKind(g, split) : material, n);
       m.frustumCulled = false;
       m.count = 0;
       m.renderOrder = 1 + q * 0.1; // near before far: what is hidden is then never painted
@@ -1061,39 +1063,15 @@ export class Field {
       g.setAttribute('iA', a);
       g.setAttribute('iB', b);
       let f = null;
-      if (soft) {
+      if (this.soft) {
         f = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
         f.setUsage(THREE.DynamicDrawUsage);
         g.setAttribute('iF', f);
       }
       scene.add(m);
       return { m, a, b, f, n: 0, cap: n };
-    };
-    this.sets = geos.map((g, q) => {
-      const last = kin && q === geos.length - 1;
-      if (last && kin.length) return kin[0].sets[q];
-      const n = Array.isArray(cap) ? cap[q] : cap,
-        M = split ? byKind(g, split) : material,
-        thin = Array.isArray(M) ? M[0].fading && M.map((m) => m.fading) : M.fading,
-        s = make(g, M, n, q, this.soft && !thin);
-      if (thin) {
-        // d: what is dissolving right now, the same shape in the fading surface. At most four plants at once (busy), and both their levels may end up here
-        const e = new THREE.BufferGeometry();
-        e.setIndex(g.index);
-        for (const k in g.attributes) if (k !== 'iA' && k !== 'iB') e.setAttribute(k, g.attributes[k]);
-        e.groups = g.groups;
-        if (!g.boundingSphere) g.computeBoundingSphere(); // now: by the first dissolve shed() may have let the shape go
-        e.boundingSphere = g.boundingSphere;
-        s.d = make(e, thin, last ? n : Math.min(n, 8), q, true);
-        s.d.m.visible = false;
-      }
-      return s;
     });
     kin?.push(this);
-  }
-  // everything it draws with, whole and dissolving
-  get meshes() {
-    return this.sets.flatMap((s) => (s.d ? [s.m, s.d.m] : [s.m]));
   }
   // item: pos, scale, yaw, tilt, rad (cull radius), cy (centre height), a[4], b[4]
   add(it) {
@@ -1115,11 +1093,7 @@ export class Field {
       L = S.length - 1,
       jump = !this.last || this.last.distanceToSquared(h) > 4;
     (this.last ||= h.clone()).copy(h);
-    for (const s of S)
-      if (!this.kin || s !== S[L] || this.kin[0] === this) {
-        s.n = 0;
-        if (s.d) s.d.n = 0;
-      }
+    for (const s of S) if (!this.kin || s !== S[L] || this.kin[0] === this) s.n = 0;
     // the world is large, your surroundings are not: only what could come into reach within the next steps is looked at
     if (!this.act || this.count !== this.items.length || this.from.distanceToSquared(h) > this.hop) {
       const old = this.act;
@@ -1138,11 +1112,10 @@ export class Field {
       }
     }
     const A = this.act;
-    const full = (s) => s.n + (s.d ? s.d.n : 0) >= s.cap;
     const put = (it, q, k) => {
-      while (q < L && full(S[q])) q++;
-      if (full(S[q])) return;
-      const s = (k && S[q].d) || S[q];
+      while (q < L && S[q].n >= S[q].cap) q++;
+      const s = S[q];
+      if (s.n >= s.cap) return;
       s.m.instanceMatrix.array.set(it.mat.elements, s.n * 16);
       s.a.array.set(it.a, s.n * 4);
       s.b.array.set(it.b, s.n * 4);
@@ -1183,22 +1156,21 @@ export class Field {
         put(it, it.lod, it.mix);
       } else put(it, it.lod, 0);
     }
-    for (const o of S)
-      if (!this.kin || o !== S[L] || this.kin[this.kin.length - 1] === this)
-        for (const s of o.d ? [o, o.d] : [o]) {
-          s.m.count = s.n;
-          s.m.visible = s.n > 0;
-          for (const [at, k] of [
-            [s.m.instanceMatrix, 16],
-            [s.a, 4],
-            [s.b, 4],
-            [s.f, 1],
-          ])
-            if (at) {
-              at.clearUpdateRanges();
-              at.addUpdateRange(0, s.n * k);
-              at.needsUpdate = true;
-            }
-        }
+    for (const s of S)
+      if (!this.kin || s !== S[L] || this.kin[this.kin.length - 1] === this) {
+        s.m.count = s.n;
+        s.m.visible = s.n > 0;
+        for (const [at, k] of [
+          [s.m.instanceMatrix, 16],
+          [s.a, 4],
+          [s.b, 4],
+          [s.f, 1],
+        ])
+          if (at) {
+            at.clearUpdateRanges();
+            at.addUpdateRange(0, s.n * k);
+            at.needsUpdate = true;
+          }
+      }
   }
 }

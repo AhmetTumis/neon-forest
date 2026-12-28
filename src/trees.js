@@ -1303,12 +1303,9 @@ export const treeMaterials = () => {
   leaf.uniforms.uFirst = { value: 0 }; // the same program twice, or their depths would not agree to the last bit
   const set = (d) => {
     const on = 'PRE' in d;
-    for (const m of [first, first.fading]) if (m) m.visible = on;
-    for (const m of [leaf, leaf.fading])
-      if (m) {
-        m.depthFunc = on ? THREE.EqualDepth : THREE.LessEqualDepth;
-        m.depthWrite = !on;
-      }
+    first.visible = on;
+    leaf.depthFunc = on ? THREE.EqualDepth : THREE.LessEqualDepth;
+    leaf.depthWrite = !on;
   };
   leaf.dressed = set;
   set(leaf.defines);

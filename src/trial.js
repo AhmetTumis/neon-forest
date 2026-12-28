@@ -19,7 +19,7 @@ export class Trial {
     for (let i = 0; i < D.length; i++) {
       say(`Preparing the test: ${i + 1} of ${D.length}`);
       dress(D[i]);
-      for (const o of this.w.fields) for (const m of o.meshes) m.visible = true;
+      for (const o of this.w.fields) for (const s of o.sets) s.m.visible = true;
       await this.w.renderer.compileAsync(this.w.scene, this.w.camera);
     }
   }
