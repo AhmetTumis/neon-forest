@@ -1,9 +1,72 @@
 // node perf.mjs        the last visits, how smooth they were, and where it was slow
 // node perf.mjs all    every visit
+// node perf.mjs bench  the versions measured with ?bench=1, one under the other (bench all: also older runs of the same version)
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const dir = join(dirname(fileURLToPath(import.meta.url)), 'logs');
+if (process.argv[2] === 'bench') {
+  let runs = [];
+  try {
+    runs = readFileSync(join(dir, 'bench.jsonl'), 'utf8')
+      .split('\n')
+      .flatMap((l) => {
+        try {
+          return l ? [JSON.parse(l)] : [];
+        } catch {
+          return [];
+        }
+      })
+      .filter((r) => !r.brief);
+  } catch {}
+  if (!runs.length) {
+    console.log('Nothing measured yet. Run node serve.mjs and open http://localhost:8080/?bench=1');
+    process.exit();
+  }
+  // only runs with the same chip, browser and picture size can be compared; and of each version the newest run counts
+  const same = (r) => [r.gpu, r.browser, r.width, r.height].join('|'),
+    now = runs.at(-1);
+  runs = runs.filter((r) => same(r) === same(now));
+  if (process.argv[3] !== 'all')
+    runs = runs.filter((r, i) => !runs.slice(i + 1).some((o) => o.code === r.code && o.flags === r.flags));
+  const mean = (r, f) => r.views.reduce((s, v) => s + f(v), 0) / r.views.length,
+    ms = (r) => mean(r, (v) => v.ms),
+    noise = (r) => mean(r, (v) => v.noise),
+    name = (r) =>
+      r.commit ? `${r.commit}${r.edited ? '+' + r.code : ''} ${r.subject}`.slice(0, 40) : 'code ' + r.code,
+    // a difference smaller than the runs' own unrest, or than 2 %, is no difference
+    than = (r, o) => {
+      if (!o || o === r) return '';
+      const d = ms(r) - ms(o);
+      if (Math.abs(d) < Math.max(noise(r) + noise(o), ms(o) * 0.02)) return 'same';
+      return `${d > 0 ? '+' : ''}${((100 * d) / ms(o)).toFixed(0)} %`;
+    };
+  console.log(`${now.gpu}, ${now.browser}, ${now.width} x ${now.height}`);
+  console.log('ms for one frame, without waiting for the screen: less is better');
+  console.table(
+    runs.map((r, i) => ({
+      version: name(r),
+      flags: r.flags,
+      average: +ms(r).toFixed(2),
+      '+-': +noise(r).toFixed(2),
+      'to last': than(r, runs[i - 1]),
+      'to first': than(r, runs[0]),
+      ...Object.fromEntries(r.views.map((v) => [v.name, v.ms])),
+      'code ms': +mean(r, (v) => v.cpu).toFixed(2),
+      'gpu MB': r.memory.tex + r.memory.geo + r.memory.buffers,
+      'load s': r.load,
+    })),
+  );
+  console.log('What each kind of thing costs, in ms (average of all places):');
+  console.table(
+    runs.slice(-6).map((r) => ({
+      version: name(r),
+      flags: r.flags,
+      ...Object.fromEntries(Object.keys(r.views[0].parts).map((k) => [k, +mean(r, (v) => v.parts[k] || 0).toFixed(2)])),
+    })),
+  );
+  process.exit();
+}
 let files = [];
 try {
   files = readdirSync(dir)
