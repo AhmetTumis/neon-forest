@@ -15,10 +15,10 @@ const PLACES = [
 export const SIZE = [1920, 1080];
 const [WARM, HOLD, PART, TURNS] = brief ? [1, 2, 1, 1] : [70, 90, 10, 3],
   r2 = (v) => +v.toFixed(2),
+  // the average without the slowest tenth. Not the middle one: Safari's clock only tells whole milliseconds, and only an average sees between them
   mid = (a) => {
-    const s = [...a].sort((x, y) => x - y),
-      n = s.length >> 1;
-    return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2;
+    const s = [...a].sort((x, y) => x - y).slice(0, Math.max(1, Math.ceil(a.length * 0.9)));
+    return s.reduce((x, y) => x + y, 0) / s.length;
   };
 // w: the page's handles (window.__w) · frame: its loop · parts: finds the kinds of things that can be left out · away: what is left out now
 export async function bench({ w, frame, parts, away, lite }) {
