@@ -1,6 +1,7 @@
 // Shared uniforms + GLSL. Every material in the world reads the same uniform objects,
 // so one light-pulse, one moon and one music envelope touch everything at once.
 import * as THREE from 'three';
+import { real } from './lean.js';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
 export const U = {
@@ -312,13 +313,15 @@ void finish(vec3 c, float a){
 `;
 
 // every material made here can be switched between its full and its lite self; both stay compiled once seen
+// and what the visitor asked for in the address stays on through every change
 const MATS = [],
-  DEF = {};
+  STAY = real ? { REAL: '' } : {},
+  DEF = { ...STAY };
 export const lite = { on: false };
 export function dress(d) {
   for (const k in DEF) delete DEF[k];
   const { PRE, PLAIN, ...rest } = d;
-  Object.assign(DEF, rest);
+  Object.assign(DEF, rest, STAY);
   lite.on = 'LITE' in d;
   for (const m of MATS) {
     m.defines = { ...m.own, ...DEF };

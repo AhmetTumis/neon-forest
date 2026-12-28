@@ -7,6 +7,7 @@ export const phone =
   (q.has('phone') ||
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
+export const real = q.has('real') && !headset && !phone; // ?real=1 : the same forest, only light behaves as it really does. Computers only
 export const lean = phone && !q.has('rich'),
   keep = q.has('keep'), // tools/export.cjs reads the page's own copies, so there nothing is let go
   AA = lean ? 2 : 4; // AA: samples per point while the pictures are taken at load
