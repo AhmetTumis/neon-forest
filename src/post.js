@@ -1,22 +1,17 @@
 // ?real=1 on a screen: the wood is drawn in linear light and developed once, at the very end, as a camera would. Never in the headset, where every
 // material still finishes its own colour (see finish() in glsl.js).   ?bloom=0 leaves out the glow of the lens, ?exposure=fixed the exposure that follows the light
+// All of it can be turned while you walk: the flags and the dials are listed in mods.js, turn() switches a part on or off
 // Each frame is drawn smaller than the screen and a fraction of a dot aside, and the full picture is put together from many of them (RESOLVE).   ?taa=0 draws it whole, with MSAA
 // ?shafts=0 and ?contact=0 leave out the two half-size passes that ask how far away things are: moonlight in the mist (BEAMS), and what small things close by keep away (NEAR)
 // ?internal=0.65 fixes how much smaller; otherwise fluid() in main.js chooses, and ?bench=1 takes 0.65
 import * as THREE from 'three';
-import { COMMON, FRAG_OUT, RECALL, SHAFT, U, linear } from './glsl.js';
-import { taa, shafts, contact } from './lean.js';
-import { benching } from './hud.js';
-const q = new URLSearchParams(location.search),
-  LEVELS = 5,
-  BLOOM = 0.04, // how much of the light the lens spreads
-  WIDE = 0.6, // how much of each size of glow comes from the next wider one
+import { COMMON, FRAG_OUT, RECALL, SHAFT, U, linear, waves } from './glsl.js';
+const LEVELS = 5,
   LUM = 64, // the small picture the exposure is read from
   KEY = -6.1, // what counts as an ordinary night: the average log2 of the light in the wood
   FOLLOW = 0.5, // how much of a difference is evened out: a dark place must stay a darker place
   MOST = 1.5, // stops, when it gets brighter
   OPEN = 0.35, // and when it gets darker: the deep wood is lit by what glows there, and stays dark in between
-  SHINE = 0.3, // how bright the mist is where the moon gets in between the crowns
   PLAIN = 0.08, // how much of that is left out in the open: as much as the haze of mist() had there
   TALL = 19, // metres: above the highest leaf
   HALTON = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => [halton(i, 2) - 0.5, halton(i, 3) - 0.5]); // where in its dot each of eight frames looks
@@ -55,8 +50,8 @@ const DOWN = /* glsl */ `uniform sampler2D t; uniform vec2 uPx;
     gl_FragColor=vec4(m*.5+(A+B+C+D)*.125,1.);
 #endif
   }`,
-  UP = /* glsl */ `uniform sampler2D t; uniform vec2 uPx; vec3 s(float x,float y){ return texture2D(t,vU+vec2(x,y)*uPx).rgb; }
-  void main(){ gl_FragColor=vec4((s(0.,0.)*4.+(s(1.,0.)+s(-1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(1.,1.)+s(-1.,1.)+s(1.,-1.)+s(-1.,-1.))/16.,${WIDE}); }`,
+  UP = /* glsl */ `uniform sampler2D t; uniform vec2 uPx; uniform float uWide; vec3 s(float x,float y){ return texture2D(t,vU+vec2(x,y)*uPx).rgb; }
+  void main(){ gl_FragColor=vec4((s(0.,0.)*4.+(s(1.,0.)+s(-1.,0.)+s(0.,1.)+s(0.,-1.))*2.+s(1.,1.)+s(-1.,1.)+s(1.,-1.)+s(-1.,-1.))/16.,uWide); }`,
   // your own eyes (uEye) and the brightness you chose are taken out again, or the camera would undo them
   METER = /* glsl */ `uniform sampler2D t; uniform float uEye,uLight;
   void main(){ float s=0.; for(int y=0;y<4;y++) for(int x=0;x<4;x++) s+=log2(max(dot(textureLod(t,vU+(vec2(x,y)-1.5)/${4 * LUM}.,0.).rgb,vec3(.2126,.7152,.0722))/(uEye*uLight),1e-4)); gl_FragColor=vec4(s/16.); }`,
@@ -117,15 +112,23 @@ const EYE = /* glsl */ `uniform sampler2D tDepth; uniform vec4 uPj; uniform vec2
     if(k>0.&&uBaked>.5&&max(abs(p.x),abs(p.z))<236.){ float a=textureLod(uMoonD,wuv(p.xz-uMoon.xz/uMoon.y*(h-8.5)),clamp(log2(distance(p,uFrom)*.045),0.,4.)).a; v=mix(v,a*a,k); } return v; }
   void main(){ ivec2 c=ivec2(gl_FragCoord.xy)*2; float z=deep(c); vec3 r=mat3(uCam)*ray(vec2(c)+.5); float l=length(r), own=z<240.?${PLAIN}:0., dx=min(z*l,${SHAFT}.)/20., j=GRAIN, T=1., s=0.; r/=l;
     for(int i=0;i<20;i++){ vec3 p=uFrom+r*((float(i)+j)*dx); float b=textureLod(uNoise,p.xz*.018+uTime*vec2(.0022,.0013),2.).r;
-      float e=exp(-dx*(.0185*(.82+.60*uMist)+.062*(.45+1.55*uMist)*smoothstep(.34,.66,b)*exp(-max(p.y-.3,0.)*.42)));
+      float e=exp(-dx HAZE*(.0185*(.82+.60*uMist)+.062*(.45+1.55*uMist)*smoothstep(.34,.66,b)*exp(-max(p.y-.3,0.)*.42)));
       vec2 a=p.xz+uMoon.xz/uMoon.y*(6.-max(p.y,0.)); float o=mix(1.,textureLod(uOpen,wuv(a),3.5).g,step(max(abs(a.x),abs(a.y)),238.));      // where the light came in: under open sky there are no beams, only haze; and the sky itself is painted with its own
       s+=T*(1.-e)*through(p)*mix(1.,own,smoothstep(.35,.70,o)); T*=e; }
     gl_FragColor=vec4(s*.0509/pow(1.36-1.2*dot(r,uMoon),1.5),z,0.,1.); }`,
   // laid over the picture before anything else looks at it. Only looks as deep as this dot count, and beyond ${SHAFT} m all are the same
-  LAY = /* glsl */ `${COMMON}${EYE}uniform sampler2D tNow,tBeams;
+  LAY = /* glsl */ `${COMMON}${EYE}uniform sampler2D tNow,tBeams; uniform float uShine;
   void main(){ ivec2 q=ivec2(gl_FragCoord.xy), hi=textureSize(tBeams,0)-1; float z=min(deep(q),${SHAFT}.), ws=0., s=0.; vec2 x=(gl_FragCoord.xy-.5)*.5; ivec2 i=ivec2(floor(x+.5));
     for(int a=-1;a<=1;a++) for(int b=-1;b<=1;b++){ ivec2 k=clamp(i+ivec2(a,b),ivec2(0),hi); vec2 t=texelFetch(tBeams,k,0).rg, o=vec2(k)-x; float w=exp(-dot(o,o))/(.02+abs(min(t.y,${SHAFT}.)-z)/z); s+=t.x*w; ws+=w; }
-    vec4 c=texelFetch(tNow,q,0); gl_FragColor=vec4(c.rgb+MOON*vec3(.84,1.,1.20)*(uMoonK*uEye*uLight*${SHINE}*s/ws),c.a); }`;
+    vec4 c=texelFetch(tNow,q,0); gl_FragColor=vec4(c.rgb+MOON*vec3(.84,1.,1.20)*(uMoonK*uEye*uLight*uShine*s/ws),c.a); }`;
+// what the visitor asks of the picture itself, before the film and after it. Nothing asked, nothing done
+const GRADE = /* glsl */ `uniform vec4 uGrade; uniform vec2 uRim;      // contrast, colour, warmth, - ; how dark the corners, how much grain
+  vec3 grade(vec3 c){ c*=exp2(vec3(.55,.05,-.75)*uGrade.z); float l=max(dot(c,vec3(.2126,.7152,.0722)),1e-5);
+    float k=pow(clamp(l,1e-4,1.)/.015,uGrade.x-1.); c=max(mix(vec3(l),c,uGrade.y),0.)*k;      // .015: an ordinary night, which stays as bright as it is
+    vec2 q=vU*2.-1.; return c*(1.-uRim.x*smoothstep(.25,1.7,dot(q,q))); }
+  void dust(){ vec3 p=vec3(floor(gl_FragCoord.xy),floor(uTime*24.)); float l=dot(gl_FragColor.rgb,vec3(.3,.6,.1));
+    gl_FragColor.rgb+=(h21(p.xy+p.z*vec2(17.13,9.71))+h21(p.yx+p.z*vec2(5.39,23.3))-1.)*uRim.y*.10*(.35+.65*smoothstep(0.,.25,l))*(1.-.6*l); }
+`;
 const STARS = {
   blending: THREE.CustomBlending,
   blendSrc: THREE.DstAlphaFactor,
@@ -138,150 +141,164 @@ const STARS = {
 export class Post {
   constructor(renderer) {
     this.r = renderer;
-    this.bloom = q.get('bloom') !== '0';
-    this.fixed = q.get('exposure') === 'fixed';
+    this.taa = this.shafts = this.contact = this.bloom = this.auto = true;
+    this.speed = 1; // of the exposure
+    // the dials. bloom: how much of the light the lens spreads, wide: how much of each size of glow comes from the next wider one, shine: how bright the mist is where the moon gets in
+    // between the crowns, gain: times the exposure
+    this.dials = {
+      bloom: { value: 0.04 },
+      wide: { value: 0.6 },
+      shine: { value: 0.3 },
+      gain: { value: 1 },
+      grade: { value: new THREE.Vector4(1, 1, 0, 0) },
+      rim: { value: new THREE.Vector2() },
+    };
+    const D = this.dials;
     this.on = false;
     this.fresh = true; // the first look at a place is exposed for at once
     this.size = new THREE.Vector2();
     this.cam = new THREE.Camera();
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
-    this.hdr = target(1, 1, { depthBuffer: true, samples: taa ? 0 : 4, depthTexture: new THREE.DepthTexture(1, 1) });
+    this.hdr = target(1, 1, { depthBuffer: true, depthTexture: new THREE.DepthTexture(1, 1) });
     this.n = 0;
-    if (shafts || contact) {
-      this.eyes = {
-        tDepth: { value: this.hdr.depthTexture },
-        uPj: { value: new THREE.Vector4() },
-        uIn: { value: new THREE.Vector2() },
-        uNear: { value: 1 },
-        uFar: { value: 1 },
-        uFrom: { value: new THREE.Vector3() },
-        uCam: { value: new THREE.Matrix4() },
-        uTo: { value: new THREE.Vector3() },
-      };
-      this.seen = new THREE.Matrix4();
-      this.half = [];
-    }
-    if (contact) {
-      this.con = [target(1, 1), target(1, 1)];
-      this.half.push(...this.con);
-      this.near = pass(NEAR, { ...U, ...this.eyes });
-    }
-    if (shafts) {
-      this.beams = target(1, 1, { format: THREE.RGFormat });
-      this.half.push(this.beams);
-      this.lit = target(1, 1);
-      const defines = { FRAG: '', REAL: '', ...(taa ? { TAA: '' } : {}) };
-      this.march = pass(BEAMS, { ...U, ...this.eyes }, { defines });
-      this.lay = pass(
-        LAY,
-        { ...U, ...this.eyes, tNow: { value: this.hdr.texture }, tBeams: { value: this.beams.texture } },
-        { defines },
-      );
-    }
-    this.pic = this.hdr; // the whole picture, at the size of the screen
-    this.scale = 1;
-    if (taa) {
-      const v = +q.get('internal');
-      this.pinned = v > 0 || benching;
-      this.scale = v > 0 ? Math.min(Math.max(v, 0.25), 1) : benching ? 0.65 : 0.75;
-      this.pic = target(1, 1, { depthBuffer: true });
-      this.was = [target(1, 1), target(1, 1)];
-      this.vp = new THREE.Matrix4();
-      this.vpWas = new THREE.Matrix4();
-      this.eye = new THREE.Vector3();
-      this.plain = new THREE.Matrix4();
-      const u = {
+    this.eyes = {
+      tDepth: { value: this.hdr.depthTexture },
+      uPj: { value: new THREE.Vector4() },
+      uIn: { value: new THREE.Vector2() },
+      uNear: { value: 1 },
+      uFar: { value: 1 },
+      uFrom: { value: new THREE.Vector3() },
+      uCam: { value: new THREE.Matrix4() },
+      uTo: { value: new THREE.Vector3() },
+    };
+    this.seen = new THREE.Matrix4();
+    this.con = [target(1, 1), target(1, 1)];
+    this.near = pass(NEAR, { ...U, ...this.eyes });
+    this.beams = target(1, 1, { format: THREE.RGFormat });
+    this.half = [...this.con, this.beams];
+    this.lit = target(1, 1);
+    const defines = { FRAG: '', REAL: '', TAA: '' };
+    this.march = pass(BEAMS, { ...U, ...this.eyes }, { defines });
+    this.lay = pass(
+      LAY,
+      {
+        ...U,
+        ...this.eyes,
         tNow: { value: this.hdr.texture },
-        tDepth: { value: this.hdr.depthTexture },
-        tWas: { value: null },
-        uIn: { value: new THREE.Vector2() },
-        uOut: { value: this.size },
-        uJit: { value: new THREE.Vector2() },
-        uBack: { value: new THREE.Matrix4() },
-        uCut: { value: 1 },
-        uNear: { value: 1 },
-        uFar: { value: 1 },
-      };
-      this.resolve = pass(RESOLVE, u);
-      this.spread = pass(SPREAD, u, { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });
-      this.cut = true; // nothing gathered yet, or nothing that still holds
-      document.addEventListener('visibilitychange', () => (this.cut = true));
-    }
-    this.glow = this.bloom ? Array.from({ length: LEVELS }, () => target(1, 1)) : [];
+        tBeams: { value: this.beams.texture },
+        uShine: D.shine,
+      },
+      { defines },
+    );
+    this.full = target(1, 1, { depthBuffer: true }); // the whole picture, at the size of the screen
+    this.pinned = false; // a size somebody asked for, which fluid() leaves alone
+    this.scale = 0.75;
+    this.was = [target(1, 1), target(1, 1)];
+    this.vp = new THREE.Matrix4();
+    this.vpWas = new THREE.Matrix4();
+    this.eye = new THREE.Vector3();
+    this.plain = new THREE.Matrix4();
+    const u = {
+      tNow: { value: this.hdr.texture },
+      tDepth: { value: this.hdr.depthTexture },
+      tWas: { value: null },
+      uIn: { value: new THREE.Vector2() },
+      uOut: { value: this.size },
+      uJit: { value: new THREE.Vector2() },
+      uBack: { value: new THREE.Matrix4() },
+      uCut: { value: 1 },
+      uNear: { value: 1 },
+      uFar: { value: 1 },
+    };
+    this.resolve = pass(RESOLVE, u);
+    this.spread = pass(SPREAD, u, { depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true });
+    this.cut = true; // nothing gathered yet, or nothing that still holds
+    document.addEventListener('visibilitychange', () => (this.cut = true));
+    this.glow = Array.from({ length: LEVELS }, () => target(1, 1));
     const px = () => ({ t: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.first = pass(DOWN, px(), { defines: { FIRST: '' } });
     this.down = pass(DOWN, px());
-    this.up = pass(UP, px(), { transparent: true });
-    if (!this.fixed) {
-      this.lum = target(LUM, LUM, { generateMipmaps: true, minFilter: THREE.LinearMipmapNearestFilter });
-      // whole floats: with half of them a slow step would be too small to count, and the exposure would stick
-      const one = { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
-      this.exp = [target(1, 1, one), target(1, 1, one)];
-      this.meter = pass(METER, { t: { value: this.pic.texture }, uEye: U.uEye, uLight: U.uLight });
-      this.adapt = pass(ADAPT, {
-        t: { value: this.lum.texture },
-        tWas: { value: null },
-        uDt: { value: 0 },
-        uTrip: U.uTrip,
-      });
-    }
+    this.up = pass(UP, { ...px(), uWide: D.wide }, { transparent: true });
+    this.lum = target(LUM, LUM, { generateMipmaps: true, minFilter: THREE.LinearMipmapNearestFilter });
+    // whole floats: with half of them a slow step would be too small to count, and the exposure would stick
+    const one = { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
+    this.exp = [target(1, 1, one), target(1, 1, one)];
+    this.meter = pass(METER, { t: { value: null }, uEye: U.uEye, uLight: U.uLight });
+    this.adapt = pass(ADAPT, {
+      t: { value: this.lum.texture },
+      tWas: { value: null },
+      uDt: { value: 0 },
+      uTrip: U.uTrip,
+    });
     this.last = new THREE.ShaderMaterial({
       uniforms: {
         ...U,
-        tHdr: { value: this.pic.texture },
-        tGlow: { value: this.glow[0]?.texture },
+        tHdr: { value: null },
+        tGlow: { value: null },
         tExp: { value: null },
+        uAuto: { value: 1 },
+        uBloom: { value: 0 },
+        uGain: D.gain,
+        uAsked: { value: 0 },
+        uGrade: D.grade,
+        uRim: D.rim,
       },
-      defines: { ...(this.bloom ? { GLOW: '' } : {}), ...(this.fixed ? { FIXED: '' } : {}) },
       depthTest: false,
       depthWrite: false,
-      vertexShader: /* glsl */ `varying vec2 vU; varying float vE; uniform sampler2D tExp;
-      void main(){ vU=uv; vE=1.;
-#ifndef FIXED
-        vE=exp2(texelFetch(tExp,ivec2(0),0).r);
-#endif
-        gl_Position=vec4(position.xy,0.,1.); }`,
+      vertexShader: /* glsl */ `varying vec2 vU; varying float vE; uniform sampler2D tExp; uniform float uAuto,uGain;
+      void main(){ vU=uv; vE=uGain; if(uAuto>.5) vE*=exp2(texelFetch(tExp,ivec2(0),0).r); gl_Position=vec4(position.xy,0.,1.); }`,
       fragmentShader:
         '#define FRAG\n' +
         COMMON +
         FRAG_OUT +
-        /* glsl */ `varying vec2 vU; varying float vE; uniform sampler2D tHdr,tGlow;
-      void main(){ vec3 c=texelFetch(tHdr,ivec2(gl_FragCoord.xy),0).rgb;
-#ifdef GLOW
-        c=mix(c,texture2D(tGlow,vU).rgb,${BLOOM});
-#endif
-        film(c*vE,1.); }`,
+        'varying vec2 vU; varying float vE; uniform sampler2D tHdr,tGlow; uniform float uBloom,uAsked;' +
+        GRADE +
+        /* glsl */ `
+      void main(){ vec3 c=texelFetch(tHdr,ivec2(gl_FragCoord.xy),0).rgb; if(uBloom>0.) c=mix(c,texture2D(tGlow,vU).rgb,uBloom); c*=vE;
+        if(uAsked>.5) c=grade(c); film(c,1.); if(uAsked>.5&&uRim.y>0.) dust(); }`,
     });
+  }
+  // one part on or off, at once. What it kept in the graphics chip goes when it is not needed, and comes back by itself: three makes a picture when it is first drawn into
+  turn(k, on) {
+    if (this[k] === on) return;
+    this[k] = on;
+    if (k === 'taa') {
+      U.uTaa.value = +on;
+      waves(on && this.on);
+      this.hdr.samples = on ? 0 : 4;
+      this.hdr.dispose();
+      for (const t of [this.full, ...this.was]) t.dispose();
+      this.cut = true;
+    }
+    if (k === 'shafts') U.uShafts.value = +on;
+    if (k === 'shafts' && !on) for (const t of [this.beams, this.lit]) t.dispose();
+    if (k === 'contact') for (const t of this.con) t.dispose();
+    if (k !== 'bloom' && k !== 'auto') U.uConS.value.z = 0; // nobody has looked at what stands close by yet
+    if (k === 'bloom' && !on) for (const t of this.glow) t.dispose();
+    if (k === 'auto') this.fresh = true;
   }
   // the same size as the picture on the screen, whoever changed it: fluid(), the window or the benchmark. setSize() lets go of the old one
   fit() {
-    const { x, y } = this.r.getDrawingBufferSize(this.size);
-    if (taa) {
-      const w = Math.round(x * this.scale),
-        h = Math.round(y * this.scale);
-      if (this.hdr.width !== w || this.hdr.height !== h) this.hdr.setSize(w, h);
-    }
-    if (this.pic.width !== x || this.pic.height !== y) this.grow(x, y);
-    const { width: w, height: h } = this.hdr;
-    if (shafts && (this.lit.width !== w || this.lit.height !== h)) this.lit.setSize(w, h);
-    if (!this.half || (this.half[0].width === (w + 1) >> 1 && this.half[0].height === (h + 1) >> 1)) return;
-    for (const t of this.half) t.setSize((w + 1) >> 1, (h + 1) >> 1);
-    U.uConS.value.z = 0;
-  }
-  grow(x, y) {
-    this.pic.setSize(x, y);
-    if (taa) {
-      for (const t of this.was) t.setSize(x, y);
-      this.cut = true;
-    }
-    this.glow.forEach((t, i) => t.setSize(Math.max(1, x >> (i + 1)), Math.max(1, y >> (i + 1))));
+    const { x, y } = this.r.getDrawingBufferSize(this.size),
+      k = this.taa ? this.scale : 1,
+      w = Math.round(x * k),
+      h = Math.round(y * k),
+      hw = (w + 1) >> 1,
+      hh = (h + 1) >> 1,
+      set = (t, w, h) => (t.width !== w || t.height !== h) && !t.setSize(w, h);
+    set(this.hdr, w, h);
+    set(this.lit, w, h);
+    if (set(this.full, x, y)) this.cut = true;
+    for (const t of this.was) set(t, x, y);
+    this.glow.forEach((t, i) => set(t, Math.max(1, x >> (i + 1)), Math.max(1, y >> (i + 1))));
+    for (const t of this.half) if (set(t, hw, hh)) U.uConS.value.z = 0;
   }
   // the wood itself, and what is worked out from how far away everything in it is. Returns the picture with the mist in it
   wood(scene, camera) {
-    const { r, hdr, eyes, seen } = this;
+    const { r, hdr, eyes, seen, shafts, contact } = this;
     r.setRenderTarget(hdr);
-    if (!eyes) {
+    if (!shafts && !contact) {
       r.render(scene, camera);
       return hdr.texture;
     }
@@ -345,7 +362,7 @@ export class Post {
     this.draw(this.resolve, was[1]);
     was.reverse();
     u.tWas.value = was[0].texture;
-    this.draw(this.spread, this.pic);
+    this.draw(this.spread, this.full);
     // Small lights are drawn into the full picture, every frame anew: gathered, they would smear or be taken for flicker. Light adds up, so it does not matter that they come last.
     // Stars ask how much of the sky has shown there and not what this one frame hides, or they would blink between the twigs
     for (const o of quick) {
@@ -363,7 +380,7 @@ export class Post {
     this.quick = [];
     this.sheets = [];
     scene.traverse((o) => (o.isPoints || o.userData.quick) && this.quick.push(o));
-    if (shafts) scene.traverse((o) => o.userData.beams && this.sheets.push(o));
+    scene.traverse((o) => o.userData.beams && this.sheets.push(o));
     this.quick.sort((a, b) => a.renderOrder - b.renderOrder);
     this.r.setRenderTarget(null);
   }
@@ -379,34 +396,41 @@ export class Post {
   // over: what does not go through finish() and is meant for the screen as it is. It is laid on top of the finished picture
   frame(scene, camera, dt, over) {
     const r = this.r,
-      { pic, glow } = this,
+      { taa, bloom, auto, dials } = this,
+      { grade: g, rim } = dials,
+      glow = bloom ? this.glow : [],
+      L = this.last.uniforms,
       ac = r.autoClear;
     this.on = true;
     linear(true);
     this.fit();
     over = over.filter((o) => o?.visible);
     for (const o of over) o.visible = false;
-    for (const o of this.sheets) o.visible = false;
+    for (const o of this.sheets) o.visible = !this.shafts;
     U.uJog.value.setScalar((++this.n % 64) * 5.588238);
-    let full = pic.texture;
+    let full = this.full.texture;
     if (taa) this.gather(scene, camera);
     else full = this.wood(scene, camera);
-    if (contact) U.uConS.value.z = 1;
-    this.last.uniforms.tHdr.value = full;
-    if (!this.fixed) this.meter.uniforms.t.value = full;
+    if (this.contact) U.uConS.value.z = 1;
+    L.tHdr.value = full;
+    L.tGlow.value = bloom ? glow[0].texture : null;
+    L.uBloom.value = bloom ? dials.bloom.value : 0;
+    L.uAuto.value = +auto;
+    L.uAsked.value = +(g.x !== 1 || g.y !== 1 || g.z !== 0 || rim.x > 0 || rim.y > 0);
     for (const o of over) o.visible = true;
     r.autoClear = false;
     glow.forEach((t, i) => this.draw(i ? this.down : this.first, t, i ? glow[i - 1].texture : full));
     for (let i = glow.length - 1; i > 0; i--) this.draw(this.up, glow[i - 1], glow[i].texture);
-    if (!this.fixed) {
+    if (auto) {
       const u = this.adapt.uniforms;
+      this.meter.uniforms.t.value = full;
       this.draw(this.meter, this.lum);
       u.tWas.value = this.exp[0].texture;
-      u.uDt.value = this.fresh ? -1 : dt;
+      u.uDt.value = this.fresh ? -1 : dt * this.speed;
       this.fresh = false;
       this.draw(this.adapt, this.exp[1]);
       this.exp.reverse();
-      this.last.uniforms.tExp.value = this.exp[0].texture;
+      L.tExp.value = this.exp[0].texture;
     }
     this.draw(this.last, null);
     for (const o of over) r.render(o, camera);
@@ -417,10 +441,7 @@ export class Post {
     if (!this.on) return;
     this.on = false;
     linear(false);
-    const own = [this.hdr, ...this.glow, ...(this.fixed ? [] : [this.lum, ...this.exp])];
-    if (taa) own.push(this.pic, ...this.was);
-    if (this.half) own.push(...this.half);
-    if (shafts) own.push(this.lit);
+    const own = [this.hdr, this.lit, this.lum, this.full, ...this.glow, ...this.exp, ...this.was, ...this.half];
     for (const o of this.sheets) o.visible = true;
     U.uConS.value.z = 0;
     for (const t of own) t.dispose();

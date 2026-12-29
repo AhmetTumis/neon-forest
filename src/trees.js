@@ -1381,7 +1381,7 @@ export const treeMaterial = (kind) =>
       float ig=GRAIN; float view=mod(floor(vH+.5+(ig-.5)*.35),8.); vec2 uv=vec2((vT+vA.y)/${NS}.,(view+vA.z)/8.), ux=dFdx(vec2(vA.y/${NS}.,vA.z/8.)), uy=dFdy(vec2(vA.y/${NS}.,vA.z/8.));
       vec4 t=textureGrad(uImp,uv,ux,uy); float a=clamp((t.a-.40)*3.2+.5,0.,1.); if(a<.05) discard;
 #ifdef TAA
-      if(a<GRAIN) discard; a=1.;          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
+      if(uTaa>.5){ if(a<GRAIN) discard; a=1.; }          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
 #endif
       vec3 b=textureGrad(uImq,uv,ux,uy).rgb/max(t.a,.05); t.rgb/=max(t.a,.05);
       vec2 n=t.rg*2.-1.; vec3 F=vec3(vN.x,0.,vN.z), N=normalize(vec3(F.z,0.,-F.x)*n.x+vec3(0.,n.y,0.)+F*sqrt(max(1.-dot(n,n),.02))), V=normalize(cameraPosition-vP);
@@ -1414,7 +1414,7 @@ export const treeMaterial = (kind) =>
       { vec3 gn=normalize(cross(dx,dy)); float edge=abs(dot(gn,V)); al*=mix(mix(smoothstep(.03,.24,edge),1.,max(one,hng)),1.,smoothstep(6.,20.,L));       // a flat spray seen from its side gives way to the ones behind it
       al=clamp((al-.45)/max(fwidth(al),.02)+.5,0.,1.); if(al<.05) discard;
 #ifdef TAA
-      if(al<GRAIN) discard; al=1.;          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
+      if(uTaa>.5){ if(al<GRAIN) discard; al=1.; }          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
 #endif
       }
 #ifdef PREDONE

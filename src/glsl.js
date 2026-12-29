@@ -1,7 +1,7 @@
 // Shared uniforms + GLSL. Every material in the world reads the same uniform objects,
 // so one light-pulse, one moon and one music envelope touch everything at once.
 import * as THREE from 'three';
-import { real, taa, shafts, contact, NIGHT } from './lean.js';
+import { real, NIGHT } from './lean.js';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
 export const U = {
@@ -58,6 +58,13 @@ export const U = {
   uCon: { value: null }, // x how much moon, y how much of the light around, z how far away that was
   uConM: { value: new THREE.Matrix4() }, // from the screen now to the screen then
   uConS: { value: new THREE.Vector3() }, // one dot, and z: 1 when there is a frame before
+  // ?real=1 : what the menu turns, see mods.js. Every shader reads them, so nothing has to be made anew
+  uNeon: { value: 4 },
+  uDusk: { value: NIGHT.sky }, // what is left of the light of the open sky, see NIGHT in lean.js
+  uHaze: { value: 1 }, // how thick the mist is, times what night.js says
+  uShafts: { value: 1 }, // 1 while moonbeams are followed in post.js
+  uContact: { value: 1 }, // how much of what stands close by counts
+  uTaa: { value: 1 }, // 1 while the picture is put together from many frames
 };
 // Where was this point a frame ago, and was it there at all? Of the four dots around it only those as far away as the point itself count; that is also what keeps
 // the darkness beside a trunk from hanging in the air around it. q: place on the screen and depth, z: metres. The third number: how much was found
@@ -86,8 +93,8 @@ uniform vec4 uHandP[2];
 uniform vec4 uAud;
 uniform sampler2D uNoise, uGlow, uGlowD, uHgt, uSky, uOpen, uBounce, uMoonD, uLace, uTrail;
 #ifdef TAA
-uniform vec2 uJog;
-#define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy)+uJog,vec2(.06711056,.00583715))))
+uniform vec2 uJog; uniform float uTaa;
+#define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy)+uJog*uTaa,vec2(.06711056,.00583715))))
 #else
 #define GRAIN fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))
 #endif
@@ -95,8 +102,9 @@ uniform vec2 uJog;
 // what stands close by: x keeps the moon away, y the light from everywhere else. See NEAR in post.js
 #if defined(CONTACT) && defined(FRAG)
 ${RECALL}
+uniform float uContact;
 vec2 gNr=vec2(-1.);
-vec2 nigh(){ if(gNr.x<0.){ gNr=vec2(1.); float z=1./gl_FragCoord.w; if(z<30.){ vec3 r=recall(gl_FragCoord.xyz*vec3(uConS.xy,1.),z); gNr=mix(vec2(1.),r.xy,r.z); } } return gNr; }
+vec2 nigh(){ if(gNr.x<0.){ gNr=vec2(1.); float z=1./gl_FragCoord.w; if(z<30.&&uContact>0.){ vec3 r=recall(gl_FragCoord.xyz*vec3(uConS.xy,1.),z); gNr=max(mix(vec2(1.),r.xy,r.z*uContact),0.); } } return gNr; }
 #else
 vec2 nigh(){ return vec2(1.); }
 #endif
@@ -117,11 +125,14 @@ float heart(vec3 p){ float x=.5+.5*cos(6.28318*(uBeat-length(p.xz-uTripO.xz)*.02
 #ifdef REAL
 // One scale for everything that glows. The neon map counts in the light of a gill (see tools/bake.py): .30 of it at rest, 1.15 when touched. A surface that
 // glows shows NEON times that, and whatever stands around it receives NEON times what the map says.
-const float NEON=4.;
-const float DUSK=${NIGHT.sky.toFixed(3)};  // what is left of the light of the open sky, see NIGHT in lean.js
+uniform float uNeon, uDusk, uHaze, uShafts;
+#define NEON uNeon
+#define HAZE *uHaze
 float rouse(vec3 p){ return uDream*.125+uTrip*(.05+.375*heart(p)); }   // what a dream or a trip adds to the light of things at rest, on them and around them
 // what the patterns of a trip (reveal, below) throw on the wood around them, counted like the neon map: their middle colour, coming and going with the heartbeat
 vec3 pulse(vec3 p){ return uTrip>.004?pal(.33+.20*sin(p.x*.21+p.z*.17+uTime*.011))*(heart(p)*uTrip*uTripG*.07):vec3(0.); }
+#else
+#define HAZE
 #endif
 // the colour of the air, once you can see that it has one: wide, slow, the same for sky and mist
 vec3 aura(vec3 s, vec3 d, float L){ if(uTrip<.004) return s; float l=dot(s,vec3(.3,.45,.25)); float t=.5+.28*sin(d.x*1.3+uTime*.021)+.22*sin(d.z*1.7-uTime*.017+d.y*2.); vec3 a=mix(vec3(.10,.42,.72),vec3(.62,.24,.78),smoothstep(.15,.85,t)); a=mix(a,vec3(.86,.34,.46),smoothstep(.78,1.,t)*.7); return mix(s,l*(.30+1.75*a),uTrip*.42*(1.-.55*max(d.y,0.))); }
@@ -223,7 +234,7 @@ vec3 around(Air a,vec3 n){
 #endif
   vec3 c=(sk*vec3(.80,1.,1.22)*(1.35+.90*n.y)+vec3(.0080,.0125,.0235)*(.6+.4*n.y))*(.10+1.25*a.op);   // a clearing sees the whole sky, the deep wood only scraps of it
 #ifdef REAL
-  c*=mix(DUSK,1.,uSub.y);
+  c*=mix(uDusk,1.,uSub.y);
 #endif
 #ifdef CONTACT
   float k=nigh().y; return (c+a.bn*(.60+.40*n.y)*BNC+a.up*(.5-.5*n.y))*k+a.g*(lam*mix(1.,k,.35)); }   // neon stands so low that it shines into most corners itself
@@ -346,7 +357,7 @@ vec3 mist(vec3 c, vec3 wp){
   vec3 d=wp-cameraPosition; float L=length(d); vec3 r=d/L;
   if(uSub.y>.5){ vec3 q=1.-exp(-L*vec3(.36,.150,.135)); mistF=q; return c*(1.-q)+brine(r)*q; }   // water swallows red first, and everything soon after
   vec3 mp=cameraPosition+d*.55; float bank=textureLod(uNoise,mp.xz*.018+uTime*vec2(.0022,.0013),2.).r;
-  float tau=L*(.0185*(.82+.60*uMist)+.062*(.45+1.55*uMist)*smoothstep(.34,.66,bank)*exp(-max(min(wp.y,mp.y)-.3,0.)*.42));
+  float tau=L HAZE*(.0185*(.82+.60*uMist)+.062*(.45+1.55*uMist)*smoothstep(.34,.66,bank)*exp(-max(min(wp.y,mp.y)-.3,0.)*.42));
   vec3 f=1.-exp(-tau*vec3(.84,1.,1.20));                                       mistF=f;   // blue is lost first, and is what the air gives back
   vec3 s=textureLod(uSky,skyUV(normalize(vec3(r.x,max(r.y,.03),r.z))),3.).rgb;
   s=aura(s,r,L);
@@ -358,10 +369,10 @@ vec3 mist(vec3 c, vec3 wp){
   float mr=max(dot(r,uMoon),0.); vec3 veil=MOON*uMoonK*(pow(mr,9.)*.012+pow(mr,2.)*.012+.0060)*(1.-exp(-L*.03));          // air between you and the moonlit side
 #ifdef SHAFTS
   // the first ${SHAFT} m of it are followed step by step in post.js: here only what lies beyond is added
-  { float q=min(L,${SHAFT}.)/L; veil*=max(1.-(1.-exp(-L*q*.03))*(1.-exp(-tau*q))/max((1.-exp(-L*.03))*(1.-exp(-tau)),1e-6),0.); }
+  if(uShafts>.5){ float q=min(L,${SHAFT}.)/L; veil*=max(1.-(1.-exp(-L*q*.03))*(1.-exp(-tau*q))/max((1.-exp(-L*.03))*(1.-exp(-tau)),1e-6),0.); }
 #endif
 #ifdef REAL
-  s*=mix(DUSK,1.,max(smoothstep(60.,240.,L),smoothstep(.85,1.,op)));                                        // the haze nearby is as dark as the wood; far out and over the sea it still has to meet the sky
+  s*=mix(uDusk,1.,max(smoothstep(60.,240.,L),smoothstep(.85,1.,op)));                                        // the haze nearby is as dark as the wood; far out and over the sea it still has to meet the sky
   g=g*NEON*.7+(pulse(cameraPosition+d*.45)+pulse(wp))*NEON;                                  // a beat that passes lights the air it passes through
 #else
   g=mix(vec3(dot(g,vec3(.33)))*vec3(.85,1.,1.2),g,.45);
@@ -501,7 +512,7 @@ void finish(vec3 c, float a){
   { float l=dot(c,vec3(.3,.5,.2)); c*=1.+LAID*l/(l+.02); }
 #endif
 #if defined(TAA) && defined(STIR)
-  a=STIR;                              // what the wind moves says so in the alpha nobody else needs: whole numbers stand still, see post.js
+  if(uTaa>.5) a=STIR;                  // what the wind moves says so in the alpha nobody else needs: whole numbers stand still, see post.js
 #endif
   gl_FragColor=vec4(min(c,vec3(99.)),a);
 #else
@@ -543,14 +554,15 @@ export function linear(on) {
   if ('HDR' in STAY === on) return;
   for (const d of [STAY, DEF, ...MATS.map((m) => m.defines)]) {
     on ? (d.HDR = '') : delete d.HDR;
-    if (taa) on ? (d.TAA = '') : delete d.TAA;
-    if (shafts) on ? (d.SHAFTS = '') : delete d.SHAFTS;
-    if (contact) on ? (d.CONTACT = '') : delete d.CONTACT;
+    on ? (d.TAA = '') : delete d.TAA;
+    on ? (d.SHAFTS = '') : delete d.SHAFTS;
+    on ? (d.CONTACT = '') : delete d.CONTACT;
   }
-  for (const m of MATS) {
-    if (taa && 'WAVES' in m.own) Object.assign(m, on ? WAVES : { blending: THREE.NormalBlending });
-    m.needsUpdate = true;
-  }
+  waves(on && U.uTaa.value > 0.5);
+  for (const m of MATS) m.needsUpdate = true;
+}
+export function waves(on) {
+  for (const m of MATS) if ('WAVES' in m.own) Object.assign(m, on ? WAVES : { blending: THREE.NormalBlending });
 }
 export function mat(vs, fs, opts = {}, extra = {}, defs = {}) {
   const own = {

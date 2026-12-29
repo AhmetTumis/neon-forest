@@ -297,7 +297,7 @@ export function makeSky(scene, renderer) {
       float e=f*7.5*tw*(1.+uDream*.6+min(near,1.)*1.2)*smoothstep(.0,.25,cloud)*glare*smoothstep(0.,.02,d.y); vC=tint*split*ext*e;
       gl_Position=projectionMatrix*viewMatrix*vec4(d*480.+cameraPosition,1.); gl_Position.z=gl_Position.w*.99999; if(d.y<0.||e<.004) gl_Position=vec4(0.,0.,-9.,1.);
 #ifdef TAA
-      if(dot(d,uMoon)>.99975) gl_Position=vec4(0.,0.,-9.,1.);          // drawn after the moon there, so the ones behind it must go
+      if(uTaa>.5&&dot(d,uMoon)>.99975) gl_Position=vec4(0.,0.,-9.,1.);          // drawn after the moon there, so the ones behind it must go
 #endif
       vS=2.2+1.7*pow(e*ext.g*2.,.42); vS=min(vS,15.)*uPx; gl_PointSize=max(vS*2.,4.); vS=max(vS,2.); }`,
       // The eye blurs every star the same way: a small core, and wings that fall off as the cube of the distance. A bright star looks bigger
