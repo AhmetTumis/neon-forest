@@ -1,4 +1,4 @@
-// ?stats=1 (or P while walking): what the machine really does, on a small card. In the headset the same card hangs low in view.
+// ?stats=1 (P hides it and brings it back): what the machine really does, on a small card. In the headset the same card hangs low in view.
 // frame   time from one picture to the next. The screen's own rhythm is its floor, so a faster game may not show here: ?bench=1 measures without that floor
 // code    our own work on the processor · gpu   the graphics chip's time, where the browser tells (Chrome mostly does, Safari does not)
 import * as THREE from 'three';
