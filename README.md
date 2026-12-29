@@ -13,6 +13,7 @@ You need [Node.js](https://nodejs.org). There is nothing else to install and no 
 - **USB (best):** enable developer mode on the Quest, plug it in, allow USB debugging, run the command, then open `http://localhost:8080` in the Quest browser.
 - **Wi-Fi:** open the printed `https://…:8443` address in the Quest browser and accept the certificate warning once.
 - `PORT=9000 node serve.mjs` uses another port (https is port + 363).
+- **Docker instead of Node.js:** `docker compose -f docker-compose.local.yml up`, then open `http://localhost:8080` on the same computer. `PORT=9000` in front uses another port. It has no https address, so for Wi-Fi use the command above.
 - **Computer:** open `http://localhost:8080` on the computer that runs the command, or the `https://…:8443` address on another computer, and press Walk in.
 - **Phone:** same Wi-Fi, open the `https://…:8443` address (the plain http one only answers on the computer itself), accept the certificate warning once, and press Walk in. `?phone=1` shows the phone version on a computer.
 - On computers and phones the picture size adjusts by itself to stay fluid; `?scale=1` fixes it.
