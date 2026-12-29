@@ -18,7 +18,7 @@ You need [Node.js](https://nodejs.org). There is nothing else to install and no 
 - **Phone:** same Wi-Fi, open the `https://…:8443` address (the plain http one only answers on the computer itself), accept the certificate warning once, and press Walk in. `?phone=1` shows the phone version on a computer.
 - On computers and phones the picture size adjusts by itself to stay fluid; `?scale=1` fixes it.
 - `?bench=1` measures this version on a computer: a minute or so, by itself, in five places, always the same picture and without waiting for the screen. Each run is kept in `logs/bench.jsonl` with the version it belongs to; `node perf.mjs bench` lists the versions one under the other, and what trees, grass, water and the rest cost.
-- `?stats=1` (or P while walking) shows frame rate, frame times, memory, triangles and draw calls on a card, in the headset too. `?hz=90` asks for 90 Hz (72 is the default).
+- `?stats=1` shows frame rate, frame times, memory, triangles and draw calls on a card, in the headset too; P hides it and brings it back. `?hz=90` asks for 90 Hz (72 is the default).
 - Every VR visit logs its frame rate, late frames, detail, place and more every 5 seconds into `logs/`. The page also sums up your last walk in one line when you leave VR. Run `node perf.mjs` for a summary. `?log=0` turns it off; on a computer it only logs with `?stats=1`.
 - Tree trunks, stones and cave walls are solid: you slide along them. Branches and leaves part right at your eyes, and saplings thinner than a wrist give way.
 - Take the headset off whenever you like. When you put it back on, or re-centre it, the view stays dark for a moment and opens where you were.

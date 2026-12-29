@@ -19,7 +19,9 @@ const [WARM, HOLD, PART, TURNS] = brief ? [1, 2, 1, 1] : [70, 90, 10, 3],
   mid = (a) => {
     const s = [...a].sort((x, y) => x - y).slice(0, Math.max(1, Math.ceil(a.length * 0.9)));
     return s.reduce((x, y) => x + y, 0) / s.length;
-  };
+  },
+  // the middle one, for a handful of numbers: too few to leave a tenth out, and one hiccup would spoil their average
+  middle = (a) => [...a].sort((x, y) => x - y)[a.length >> 1];
 // w: the page's handles (window.__w) · frame: its loop · parts: finds the kinds of things that can be left out · away: what is left out now
 export async function bench({ w, frame, parts, away, lite }) {
   const gl = w.renderer.getContext(),
@@ -98,7 +100,7 @@ export async function bench({ w, frame, parts, away, lite }) {
         cost[n].push(whole - mid((await run(PART)).ms));
         away.clear();
       }
-    views[i].parts = Object.fromEntries(names.map((n) => [n, r2(mid(cost[n]))]));
+    views[i].parts = Object.fromEntries(names.map((n) => [n, r2(middle(cost[n]))]));
   }
   const x = gl.getExtension('WEBGL_debug_renderer_info'),
     out = {

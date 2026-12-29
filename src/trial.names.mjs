@@ -21,4 +21,7 @@ export const OLD = {
   9: 'lite, no sea or stream',
   10: 'lite, sky not repainted',
   12: 'lite, sharp edges of view',
+  19: 'lite, hidden side of wood drawn too',
+  20: 'lite, far things simpler',
+  21: 'lite, far things simpler, once more',
 };
