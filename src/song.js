@@ -42,6 +42,7 @@ export const SONG = {
     [128, 0.2, 3, 30, 6],
   ],
   rise: 0.5, // how long the light of a wave takes to come
+  hold: [47, 146, 8], // the camera's exposure stays as it is from .. to, or it would dim what the waves brighten; and takes so long to be itself again
   peak: 0.2, // what a wave of strength 1 adds to a full trip
   // the heartbeat: from when on, one every so many seconds
   beats: [
@@ -263,6 +264,21 @@ export class Song {
       if (s > 0) k = Math.max(k, strong * ease(0, SONG.rise, s) * (1 - ease(SONG.rise, SONG.rise + fall, s)));
     }
     return k * SONG.peak;
+  }
+  // the waves on their way, into the four places the shaders look at. Never more than three at once, so neighbours never want the same
+  sweep(at, strong, k) {
+    strong.set(0, 0, 0, 0);
+    SONG.waves.forEach(([t, s, speed, far, fall], i) => {
+      const a = this.t - t;
+      if (a <= 0 || a > far / speed + SONG.rise + fall) return;
+      at[i % 4].set(a, speed, far, fall);
+      strong.setComponent(i % 4, s * k);
+    });
+  }
+  // 1 while the exposure has to stay as it is
+  get hold() {
+    const [a, b, back] = SONG.hold;
+    return this.on ? ease(a - 0.5, a, this.t) * (1 - ease(b, b + back, this.t)) * this.stay : 0;
   }
   // whole numbers fall exactly on the first note of a chord
   get beat() {

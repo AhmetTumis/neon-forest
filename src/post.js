@@ -143,6 +143,7 @@ export class Post {
     this.r = renderer;
     this.taa = this.shafts = this.contact = this.bloom = this.auto = true;
     this.speed = 1; // of the exposure
+    this.hold = 0; // 1: it stays as it is, see song.js
     // the dials. bloom: how much of the light the lens spreads, wide: how much of each size of glow comes from the next wider one, shine: how bright the mist is where the moon gets in
     // between the crowns, gain: times the exposure
     this.dials = {
@@ -426,7 +427,7 @@ export class Post {
       this.meter.uniforms.t.value = full;
       this.draw(this.meter, this.lum);
       u.tWas.value = this.exp[0].texture;
-      u.uDt.value = this.fresh ? -1 : dt * this.speed;
+      u.uDt.value = this.fresh ? -1 : dt * this.speed * (1 - this.hold);
       this.fresh = false;
       this.draw(this.adapt, this.exp[1]);
       this.exp.reverse();

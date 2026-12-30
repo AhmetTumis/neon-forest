@@ -2,6 +2,7 @@
 // so one light-pulse, one moon and one music envelope touch everything at once.
 import * as THREE from 'three';
 import { real, NIGHT } from './lean.js';
+import { SONG } from './song.js';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));
 // The end of finish(), worked out once for every colour there is: AgX curve, night grade, back to screen values. A headset reads
@@ -65,6 +66,8 @@ export const U = {
   uPeak: { value: 0 }, // how far a trip goes beyond its full strength, 0 .. .2. uTrip itself never passes 1: many a formula would turn over
   uThump: { value: new THREE.Vector2() }, // the soft thump of every bar: how strong, how near to you
   uChord: { value: new THREE.Vector4(0, 0, 0, 0) }, // the colour of the chord, and how far the others lean towards it
+  uWave: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 1, 1, 1)) }, // seconds since it set out, m/s, how far it gets, how long it takes to fade
+  uWaveK: { value: new THREE.Vector4(0, 0, 0, 0) }, // how strong each of the four is
   uCall: { value: new THREE.Vector4() },
   uReach: { value: 24 }, // see trip.js
   uLight: { value: 1 }, // the visitor's own brightness dial
@@ -170,18 +173,41 @@ float heart(vec3 p){ float x=.5+.5*cos(6.28318*(uBeat-length(p.xz-uTripO.xz)*.02
 #ifdef REAL
 // One scale for everything that glows. The neon map counts in the light of a gill (see tools/bake.py): .30 of it at rest, 1.15 when touched. A surface that
 // glows shows NEON times that, and whatever stands around it receives NEON times what the map says.
-uniform float uNeon, uDusk, uHaze, uShafts, uPeak; uniform vec2 uThump; uniform vec4 uChord;
+uniform float uNeon, uDusk, uHaze, uShafts, uPeak; uniform vec2 uThump; uniform vec4 uChord, uWave[4], uWaveK;
 #define NEON uNeon
 #define HAZE *uHaze
-// what plants feel of it: the heartbeat, or close to you the thump of the music, whichever is stronger
-float throb(vec3 p){ float h=heart(p); return uThump.x>0.?max(h,uThump.x*(1.-smoothstep(uThump.y*.5,uThump.y,distance(p.xz,uHead.xz)))):h; }
+#define RISE ${SONG.rise.toFixed(2)}
+// the waves of the music (song.js), rings of light running out over the ground from where you ate: how much of them is here now, 1 at most
+float wave(vec3 p){ if(uWaveK==vec4(0.)) return 0.; float d=distance(p.xz,uTripO.xz), o=0.;
+  for(int i=0;i<4;i++){ vec4 w=uWave[i]; float s=w.x-d/w.y, x=min(d/w.z,1.); x=1.-x*x; o+=uWaveK[i]*x*x*smoothstep(0.,RISE,s)*(1.-smoothstep(RISE,RISE+w.w,s)); }
+  return min(o,1.); }
+// and what they do to all that grows: it leans away as the front passes, swings back a little too far and settles. Which way, and how far: 1 at most
+vec2 bent(vec3 p){ if(uWaveK==vec4(0.)) return vec2(0.); vec2 v=p.xz-uTripO.xz; float d=length(v), o=0.;
+  for(int i=0;i<4;i++){ vec4 w=uWave[i]; float s=w.x-d/w.y, q=max(s-RISE,0.)*3./w.w, x=min(d/w.z,1.); x=1.-x*x; o+=uWaveK[i]*x*x*smoothstep(0.,RISE,s)*exp(-.6*q*q)*cos(1.6*q); }
+  return v/(d+.5)*clamp(o,-1.,1.); }
+float gGo=0.;                          // how much of that there is at this dot, for STIR
+#define SWAYS gGo=length(bent(vP));
+// Heartbeat, thump and wave never add up: the brightest of them counts.   pound: what plants feel close to you, flare: what everything else feels, throb: all three
+float pound(vec3 p){ float h=heart(p); return uThump.x>0.?max(h,uThump.x*(1.-smoothstep(uThump.y*.5,uThump.y,distance(p.xz,uHead.xz)))):h; }
+float flare(vec3 p){ return max(heart(p),wave(p)); }
+float throb(vec3 p){ return max(pound(p),wave(p)); }
 vec3 tuned(vec3 c){ return mix(c,uChord.rgb,uChord.w); }
-float rouse(vec3 p){ return uDream*.125+uTrip*(.05+.375*throb(p)); }   // what a dream or a trip adds to the light of things at rest, on them and around them
+float gW=0.;                           // how much wave there is at this dot: so far its colours lean towards the chord
+vec3 hued(float h){ return mix(pal(h),uChord.rgb,uChord.w*gW); }
+// touched: what a hand has lit already. While music plays that counts too, and only what goes beyond it is added
+float unlit(float k,float touched){ return max(k-min(touched,1.)*sign(uChord.w),0.); }
+float rouse(vec3 p,float touched){ return uDream*.125+unlit(max(uTrip*(.05+.375*pound(p)),.85*wave(p)),.85*touched); }
+float rouse(vec3 p){ return rouse(p,0.); }   // what a dream or a trip adds to the light of things at rest, on them and around them
 // what the patterns of a trip (reveal, below) throw on the wood around them, counted like the neon map: their middle colour, coming and going with the heartbeat
-vec3 pulse(vec3 p){ return uTrip>.004?tuned(pal(.33+.20*sin(p.x*.21+p.z*.17+uTime*.011)))*(heart(p)*uTrip*uTripG*.07*(1.+uPeak)):vec3(0.); }
+vec3 pulse(vec3 p){ return uTrip>.004?tuned(pal(.33+.20*sin(p.x*.21+p.z*.17+uTime*.011)))*(max(heart(p)*uTrip,wave(p))*uTripG*.07*(1.+uPeak)):vec3(0.); }
 #else
 #define HAZE
 #define throb heart
+#define flare heart
+#define hued pal
+#define gW 0.
+#define unlit(k,t) (k)
+#define SWAYS
 #endif
 // the colour of the air, once you can see that it has one: wide, slow, the same for sky and mist
 vec3 aura(vec3 s, vec3 d, float L){ if(uTrip<.004) return s; float l=dot(s,vec3(.3,.45,.25)); float t=.5+.28*sin(d.x*1.3+uTime*.021)+.22*sin(d.z*1.7-uTime*.017+d.y*2.); vec3 a=mix(vec3(.10,.42,.72),vec3(.62,.24,.78),smoothstep(.15,.85,t)); a=mix(a,vec3(.86,.34,.46),smoothstep(.78,1.,t)*.7); return mix(s,l*(.30+1.75*a),uTrip*.42*(1.-.55*max(d.y,0.))); }
@@ -260,7 +286,7 @@ Air air(vec3 p){ Air a; a.g=vLg.rgb; a.gs=vLg.a; a.bn=vLb.rgb; a.op=vLb.a; a.ld=
 Air air(vec3 p){ Air a; vec2 u=wuv(p.xz); a.hh=max(p.y-textureLod(uHgt,u,0.).r,0.); vec2 op=sky4(p,a.hh); a.op=op.x;
   vec4 g4=textureLod(uGlow,u,1.)*exp(-a.hh*.42); vec3 g=g4.rgb; float live=min(g4.a/(max(g.r,max(g.g,g.b))+1e-4),1.);
 #ifdef REAL
-  a.g=(g*mix(1.+rouse(p)/.30,1.,live)+pulse(p)*exp(-a.hh*.15))*NEON;
+  g*=mix(1.+rouse(p)/.30,1.,live); g=mix(g,uChord.rgb*max(g.r,max(g.g,g.b)),uChord.w*wave(p)*(1.-live)); a.g=(g+pulse(p)*exp(-a.hh*.15))*NEON;
   vec4 g2=textureLod(uGlowD,u,0.); vec2 gd=mix(g2.rg,g2.ba,gLow); a.gs=min(length(gd),1.); a.ld=normalize(vec3(gd.x,max(.30-.38*a.hh,-.9),gd.y)+1e-4);   // caps stand knee-high: what is taller is lit from below
 #else
   g=mix(vec3(dot(g,vec3(.30,.45,.25)))*vec3(.92,1.,1.08),g,mix(.45,.92,live)); a.g=g*mix(.46,1.10,live)/(1.+dot(g,vec3(mix(1.3,.55,live))));   // things at rest barely tint their surroundings; what has just been lit truly lights them
@@ -468,7 +494,7 @@ vec3 reveal(vec3 c, vec3 p){
   float k=up*far*smoothstep(.5,.72,ax)*uTripG*smoothstep(.04,.4,uTrip);
 #ifdef REAL
   // the lines are lamps, on the scale of everything that glows; what lies beside them is lit by them, as strongly as its own colour allows, and less the further off
-  col=tuned(col)*(.05+.24*h)*k*(1.+.9*uAud.x)*(1.+uPeak)*NEON*3.3; float hot=1.-smoothstep(0.,wd*.7+px,d); return c+col*(ln*.16+hot*hot*min(1.,wd*2.6/px+.12)*.9+gB*(wd*5./(d+wd*5.)*(1.-smoothstep(.10,.45,d))));
+  h=flare(p); col=tuned(col)*(.05+.24*h)*k*(1.+.9*uAud.x)*(1.+uPeak)*NEON*3.3; float hot=1.-smoothstep(0.,wd*.7+px,d); return c+col*(ln*.16+hot*hot*min(1.,wd*2.6/px+.12)*.9+gB*(wd*5./(d+wd*5.)*(1.-smoothstep(.10,.45,d))));
 #endif
   c*=1.-.35*k*(1.-hz); return c+col*(ln*(.05+.24*h)+hz*(.012+.050*h))*k*(1.+.9*uAud.x)*(.55+min(l*5.,.6)); }
 #ifdef REAL

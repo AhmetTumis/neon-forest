@@ -2630,6 +2630,7 @@ function frame(now) {
   U.uTide.value = lerp(U.uTide.value, clamp((U.uMoon.value.y - 0.46) * 0.75, -0.28, 0.3), 1 - Math.exp(-dt * 0.5));
   U.uAud.value.set(0, 0, 0, 0);
   song?.frame(raw, started && !xr, magic.woke?.call > 0.02);
+  if (song && post) post.hold = song.hold;
   journey(dt);
   if (wake) {
     if (awake) waking(raw);

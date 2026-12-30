@@ -91,6 +91,7 @@ export class Trip {
     this.beat = s.beat;
     U.uPeak.value = s.peak * k;
     U.uThump.value.set(s.thump * k, SONG.thump.near);
+    s.sweep(U.uWave.value, U.uWaveK.value, k);
     pal(a, _t).lerp(pal(b, _s), x);
     U.uChord.value.set(_t.x, _t.y, _t.z, SONG.chords.lean);
   }
@@ -110,6 +111,7 @@ export class Trip {
       this.level = U.uPeak.value = 0;
       U.uThump.value.set(0, 0);
       U.uChord.value.set(0, 0, 0, 0);
+      U.uWaveK.value.set(0, 0, 0, 0);
     }
     this.age += dt;
     const a = this.age,
