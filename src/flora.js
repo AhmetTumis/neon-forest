@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER } from './world.js';
 import { relief } from './lean.js';
+import { SONG } from './song.js';
 import { COSMOS } from './pods.js';
 import { noise3, sculpt } from './sculpt.js';
 import { leafBlade, leafShapes } from './bakery.js';
@@ -341,6 +342,9 @@ export const mushroomMaterial = () =>
     if(aA.z>.5&&aA.z<2.5){ float sh=(.45-.35*min(iA.z,1.))*aA.x*aA.x, R=length(p.xz); p.xz*=1.-.20*sh; p.y-=R*.30*sh; }   // a cap keeps its shape as you come near; it opens a little when touched
     p.y*=1.-s*.30; p.xz*=1.+s*.34*k;                         // it gives under the hand, and comes back
     float br=1.+.014*sin(uTime*.7+iA.y*40.)+uTrip*.10*(heart(instanceMatrix[3].xyz)-.3);
+#ifdef REAL
+    br+=uKick*${SONG.kick.grow.toFixed(3)}; p.y*=1.+uKick*${(SONG.kick.grow / 3).toFixed(3)};
+#endif
     p.xz*=mix(1.,br,k); vec2 ln=vec2(sin(iA.y*30.),cos(iA.y*30.))*(.05+.13*fract(iA.y*7.));
     p.xz+=ln*p.y*p.y*(1.-.3*p.y); if(aA.z>3.5) p.xz+=vec2(sin(uTime*.6+position.y*5.+iA.y*9.),cos(uTime*.5+position.y*4.))*.012*aA.x;
     vec4 w=instanceMatrix*vec4(p,1.);${relief ? ' { vec3 o=instanceMatrix[3].xyz; vec4 H=textureLod(uHgt,wuv(o.xz),0.); if(o.y-H.r<.25) w.y+=lay(o.xz,H); }      // it stands on the leaves; those on trees do not' : ''}

@@ -90,8 +90,11 @@ export class Trip {
     this.level = Math.min(Math.max(s.level * k, this.rest), 1);
     this.beat = s.beat;
     U.uPeak.value = s.peak * k;
+    U.uKick.value = s.kick * k;
     U.uThump.value.set(s.thump * k, SONG.thump.near);
-    s.sweep(U.uWave.value, U.uWaveK.value, k);
+    s.sweep(U.uWave.value, U.uWaveO.value, U.uWaveK.value, k);
+    U.uLag.value = s.lag;
+    U.uCover.value = s.cover * k;
     pal(a, _t).lerp(pal(b, _s), x);
     U.uChord.value.set(_t.x, _t.y, _t.z, SONG.chords.lean);
   }
@@ -108,7 +111,7 @@ export class Trip {
       // the last note: from here on it is as if nothing had been eaten, and the heart beats on from where it is
       this.led = this.leaving = false;
       this.age = 1e9;
-      this.level = U.uPeak.value = 0;
+      this.level = U.uPeak.value = U.uLag.value = U.uCover.value = U.uKick.value = 0;
       U.uThump.value.set(0, 0);
       U.uChord.value.set(0, 0, 0, 0);
       U.uWaveK.value.set(0, 0, 0, 0);

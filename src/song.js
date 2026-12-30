@@ -1,5 +1,6 @@
 // ?real=1 on a computer: one piece of music for the trip, from the first note to the last. Eat a trip mushroom and it plays; how strong the trip is, its heartbeat
 // and its colours are read off the music's own clock, never off the game's, which is held back whenever a frame takes long.   ?music=0 : trips without it, as in the default mode
+// ?song=44 : it begins at 44 s as soon as you walk in. With ?bench=1 there is no sound, and its clock follows the frames
 // 120 beats a minute: a beat is .5 s, a bar 2 s, a chord 4 s. Every time below lies on that grid; nothing listens to the sound itself.
 export const SONG = {
   file: 'music/mushroom_full.flac',
@@ -18,7 +19,7 @@ export const SONG = {
   calm: 3, // the file is fetched once no frame has taken longer than .04 s for so long
   limit: { threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.25 },
   makeup: 1.2176, // what a browser's compressor with these numbers adds of its own accord. It is taken out again
-  duck: [-4, 1, 2], // everything else in the wood: dB, eased in and out (time constants, s)
+  duck: [-18, 1, 2], // everything else in the wood: dB, eased in and out (time constants, s)
   // how strong the trip is, by the second
   level: [
     [0, 0],
@@ -43,6 +44,14 @@ export const SONG = {
   ],
   rise: 0.5, // how long the light of a wave takes to come
   hold: [47, 146, 8], // the camera's exposure stays as it is from .. to, or it would dim what the waves brighten; and takes so long to be itself again
+  // how much of the wood the patterns cover once the trip lets go. By its strength alone they would be gone before the last part begins
+  cover: [
+    [112, 1],
+    [144, 0.7],
+    [200, 0.4],
+    [208, 0],
+  ],
+  slow: [144, 176, 0.25], // the patterns slow down from .. to, and this much of their pace is left
   peak: 0.2, // what a wave of strength 1 adds to a full trip
   // the heartbeat: from when on, one every so many seconds
   beats: [
@@ -52,6 +61,18 @@ export const SONG = {
   ],
   // the soft thump at the start of every bar, on plants near you: from, to, every, how strong (1: like the heartbeat), how near (m)
   thump: { from: 16, to: 48, every: 2, k: 0.35, near: 4 },
+  // the mushrooms take every kick of the drum: they swell, and glow brighter. From, to, how far into the bar, how strong
+  kicks: [
+    [16, 48, 0, 0.6],
+    [48, 112, 0, 1],
+    [48, 112, 5 / 6, 0.85], // the second one is swung
+    [112, 144, 0, 0.8],
+    [160, 176, 0, 0.35],
+    [192, 208, 0, 0.35],
+  ],
+  // brightest on the kick itself; glow, grow: how much more light, how much wider. bloom: where amount and width in the menu go at a full kick, if they are not further already
+  kick: { rise: 0.07, fall: 0.5, glow: 0.9, grow: 0.12, bloom: [0.285, 0.75] },
+  spores: { from: 7, each: 8, near: 12, size: 0.05, life: 4, rise: 0.12 }, // and so many mushrooms before you, no further than that (m), let go of so many spores; how big (m), how long they last (s), how fast they are drawn up (m/s²)
   // one hue for each chord, in those of pal(): Dmaj7 amber, Bmaj7 magenta, Gmaj7 green, F#maj7 blue. lean: how far the colours go there
   chords: { hues: [0.83, 0.17, 0.67, 0.33], every: 4, blend: 1, lean: 0.4 },
 };
@@ -87,15 +108,18 @@ function curve(P) {
     return y0 * (1 + 2 * s) * r * r + y1 * (1 + 2 * r) * s * s + h * s * r * (m[i - 1] * r - m[i] * s);
   };
 }
-const level = curve(SONG.level);
+const level = curve(SONG.level),
+  cover = curve(SONG.cover);
 
 export class Song {
-  constructor(sound, trip) {
-    Object.assign(this, { sound, trip, want: true, here: false, bad: false, smooth: 0, t: 0 });
+  // mute: only the clock, see bench.js
+  constructor(sound, trip, mute) {
+    Object.assign(this, { sound, trip, mute, want: true, here: false, bad: false, smooth: 0, t: 0 });
     this.volume = SONG.gain;
     this.full = sound.level; // as loud as the key M lets it be
     this.t0 = this.gone = this.wait = null; // when it began and when it was broken off, on the clock of the sound; a bite that waits for the music
     this.playing = [];
+    this.sent = []; // which wave each of the four places holds
   }
   get on() {
     return this.t0 !== null;
@@ -135,8 +159,25 @@ export class Song {
     this.load();
     return true;
   }
+  // not eaten but asked for in the address: from there, once it can be heard
+  ask(from) {
+    if (!this.want || this.busy || !(from >= 0 && from < SONG.out[1])) return;
+    this.wait = { from, till: Infinity };
+    if (!this.mute) this.load();
+  }
+  // for the benchmark
+  again(from) {
+    if (this.on) this.t0 = null;
+    this.ask(from);
+  }
   // from: where in the piece
   start(p, from = 0) {
+    this.wait = null;
+    this.sent = [];
+    this.trip.age = 1e9; // a new trip, whatever was before
+    this.trip.bite(p);
+    this.t = from;
+    if (this.mute) return (this.t0 = 0);
     const S = this.sound,
       C = S.ctx,
       at = C.currentTime + SONG.lead,
@@ -144,10 +185,7 @@ export class Song {
         g.gain.setValueAtTime(along(P, from), at);
         for (const [t, v] of P) if (t > from) g.gain.linearRampToValueAtTime(v, this.t0 + t);
       };
-    this.wait = null;
-    this.trip.bite(p);
     this.t0 = at - from;
-    this.t = from;
     if (!this.vol) {
       // its own way out: through the compressor of the other sounds the music would make sea and wind pump
       const lim = C.createDynamicsCompressor();
@@ -216,23 +254,29 @@ export class Song {
   }
   // the rest of the wood steps back a little
   hush(on) {
-    if (on === !!this.hushed) return;
+    if (on === !!this.hushed || this.mute) return;
     this.hushed = on;
     const [dB, a, b] = SONG.duck;
     this.sound.duck.gain.setTargetAtTime(on ? 10 ** (dB / 20) : 1, this.sound.ctx.currentTime, on ? a : b);
   }
-  // Once a frame, before the trip. here: walking at a computer, near: a trip mushroom is close
-  frame(raw, here, near) {
+  // Once a frame, before the trip. here: walking at a computer, near: a trip mushroom is close, head: where you are
+  frame(raw, here, near, head) {
     const S = this.sound,
       C = S.ctx;
-    this.here = here && S.ready;
+    this.here = here && (S.ready || this.mute);
     if (!this.here) return this.busy && this.stop();
+    this.head = head;
+    if (this.mute) {
+      if (this.wait) this.start(head, this.wait.from);
+      else if (this.on && (this.t += raw) >= SONG.out[1]) this.stop();
+      return;
+    }
     this.smooth = raw < 0.04 ? this.smooth + raw : 0;
     if (this.want && !this.file && this.smooth > SONG.calm) this.fetch().catch(() => {}); // load() tells
     if (this.want && this.file && near) this.load();
     if (this.wait) {
-      const { p, till } = this.wait;
-      if (this.buf && C.state === 'running') this.start(p);
+      const { p = head, from, till } = this.wait;
+      if (this.buf && C.state === 'running') this.start(p, from);
       else if (this.bad || performance.now() > till) {
         this.wait = null;
         this.trip.bite(p);
@@ -266,14 +310,27 @@ export class Song {
     return k * SONG.peak;
   }
   // the waves on their way, into the four places the shaders look at. Never more than three at once, so neighbours never want the same
-  sweep(at, strong, k) {
+  sweep(at, from, strong, k) {
     strong.set(0, 0, 0, 0);
     SONG.waves.forEach(([t, s, speed, far, fall], i) => {
       const a = this.t - t;
       if (a <= 0 || a > far / speed + SONG.rise + fall) return;
+      if (this.sent[i % 4] !== i) {
+        this.sent[i % 4] = i;
+        from[i % 4].set(this.head.x, this.head.z);
+      }
       at[i % 4].set(a, speed, far, fall);
       strong.setComponent(i % 4, s * k);
     });
+  }
+  get cover() {
+    return this.t < SONG.cover[0][0] ? 0 : cover(this.t);
+  }
+  // how many seconds the patterns are behind by now
+  get lag() {
+    const [a, b, left] = SONG.slow,
+      x = Math.min(Math.max((this.t - a) / (b - a), 0), 1);
+    return (1 - left) * ((b - a) * x * x * x * (1 - x / 2) + Math.max(this.t - b, 0)); // ease(), summed up
   }
   // 1 while the exposure has to stay as it is
   get hold() {
@@ -291,6 +348,28 @@ export class Song {
     const { from, to, every, k } = SONG.thump,
       x = 0.5 + 0.5 * Math.cos((6.28318531 * this.t) / every);
     return k * x * x * x * ease(from - every / 2, from, this.t) * (1 - ease(to - every / 2, to, this.t));
+  }
+  get kick() {
+    const { rise, fall } = SONG.kick;
+    let k = 0;
+    for (const [from, to, into, strong] of SONG.kicks)
+      for (const next of [0, 2]) {
+        const at = Math.floor((this.t - into) / 2) * 2 + into + next,
+          s = this.t - at;
+        if (at >= from && at < to) k = Math.max(k, strong * (s < 0 ? ease(-rise, 0, s) : 1 - ease(0, fall, s)));
+      }
+    return k;
+  }
+  // true once for every kick, as it falls
+  struck() {
+    let last = -1;
+    for (const [from, to, into] of SONG.kicks) {
+      const at = Math.floor((this.t - into) / 2) * 2 + into;
+      if (at >= from && at < to) last = Math.max(last, at);
+    }
+    if (last === this.hit) return false;
+    this.hit = last;
+    return last >= 0 && this.t - last < 0.1;
   }
   // the hue it comes from, the hue it goes to, and how far it has got
   get chord() {
