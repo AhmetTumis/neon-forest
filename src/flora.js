@@ -493,7 +493,7 @@ export const fernMaterial = () =>
     float tip=smoothstep(.55,1.,vA.y), spine=1.-smoothstep(0.,.10,vA.y);
     float run=pow(.5+.5*sin(vA.w*5.-uTime*.5+vI.y*20.),4.);
     c+=vR*(.04+.10*tip);
-    if(uTrip>.01){ float hb=heart(vP); c+=(pal(hue+.12+.2*hb)*(spine*(.02+.16*hb)+tip*.07*hb)+pal(hue+.4)*pow(1.-abs(dot(N,V)),3.)*.02)*uTrip*uTripG; }
+    if(uTrip>.01){ float hb=throb(vP); c+=(pal(hue+.12+.2*hb)*(spine*(.02+.16*hb)+tip*.07*hb)+pal(hue+.4)*pow(1.-abs(dot(N,V)),3.)*.02)*uTrip*uTripG; }
     finish(mist(c,vP),1.);
   }`,
     { side: THREE.DoubleSide },
@@ -839,7 +839,7 @@ export class Grass {
       float tip=v*v*v; float lucky=step(.93,iO.z); if(uGlade.w>.004){ float gd=length(rootxz-uGlade.xy)/uGlade.z+(nz.r-.5)*.5; col+=pal(hue+.12+.16*gd)*(tip*.8+.10*v)*step(.45,iO.x)*max(0.,1.-gd)*(.55+.45*sin(gd*7.-uTime*.5+iO.y*3.))*uGlade.w*smoothstep(gd*.8,gd*.8+.25,uGlade.w)*.85; }
       col+=pal(hue)*tip*(lucky*.05*(.6+.4*sin(uTime*.6+iO.x*90.))+touch*.10);
       col+=rp*(tip*.22+.04*v);
-      if(uTrip>.01){ float hb=heart(p); col+=pal(hue+.14+.25*hb+.1*iO.x)*(tip*(.02+.24*hb)*step(.35,iO.z)+v*.012*hb)*uTrip*uTripG; }
+      if(uTrip>.01){ float hb=throb(p); col+=pal(hue+.14+.25*hb+.1*iO.x)*(tip*(.02+.24*hb)*step(.35,iO.z)+v*.012*hb)*uTrip*uTripG; }
       vP=p; vC=col; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
       fr,

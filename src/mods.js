@@ -212,11 +212,12 @@ export const MODS = [
     url: (q) => (+q.get('internal') > 0 ? +q.get('internal') : undefined),
     needs: '!autosize',
   },
+  { id: 'music', label: 'Music on a trip', part: 'Music', def: true, put: (g, v) => g.song.turn(v), url: on('music') },
 ];
 const PARTS = [...new Set(MODS.map((m) => m.part))],
   DEF = Object.fromEntries(MODS.map((m) => [m.id, m.def])),
-  FAST = MODS.filter((m) => m.part === 'Performance' || m.reload).map((m) => m.id);
-// what comes with the game. The looks leave the part Performance and the relief as they are: those belong to your machine and not to a look
+  FAST = MODS.filter((m) => /Performance|Music/.test(m.part) || m.reload).map((m) => m.id);
+// what comes with the game. The looks leave the parts Performance and Music and the relief as they are: those belong to your machine or to you, and not to a look
 const SETS = {
   Default: {},
   Natural: { moon: 0.38, sky: 0.65, neon: 0.7, glow: 0.025, colour: 0.88, vignette: 0.12, shine: 0.8 },

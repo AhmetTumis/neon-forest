@@ -414,7 +414,7 @@ export class Post {
     if (this.contact) U.uConS.value.z = 1;
     L.tHdr.value = full;
     L.tGlow.value = bloom ? glow[0].texture : null;
-    L.uBloom.value = bloom ? dials.bloom.value : 0;
+    L.uBloom.value = bloom ? dials.bloom.value * (1 + U.uPeak.value) : 0;
     L.uAuto.value = +auto;
     L.uAsked.value = +(g.x !== 1 || g.y !== 1 || g.z !== 0 || rim.x > 0 || rim.y > 0);
     for (const o of over) o.visible = true;
